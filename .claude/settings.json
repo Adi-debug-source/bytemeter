@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f ~/.claude/hooks/test-gate.py || exit 0; python3 ~/.claude/hooks/test-gate.py",
+            "command": "test -f ~/.claude/hooks/test-gate.py || exit 0; python3 ~/.claude/hooks/test-gate.py swift run -c release BytemeterSelfTest",
             "timeout": 600
           }
         ]
