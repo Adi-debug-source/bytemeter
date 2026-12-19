@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- With a monthly cap set, the menu bar figure turns amber from 80% of the cap, and red and bold once the cap is passed. The bar under the menu's cap line changes with it, and the item's tooltip says how much of the cap is used. The colour is about the month or billing cycle, whatever period the figure shows. With no cap set, nothing changes.
 - An app with a long accented or Japanese name no longer blanks the per-app figures of every app. `nettop` cuts a name at 15 bytes, which can fall part way through a character, and Bytemeter then dropped the whole sample without a word, for as long as that app ran. Only the broken character is lost now. The interface totals were never affected.
 - The menu opens without adding up the whole history. Working out its figures took about 40 milliseconds on 90 days of minute rows and takes about half a millisecond: the hours that are over are added up once and kept, as they already were for the menu bar figure, and the peaks, yesterday and this week, which left the menu in 1.4.0, are no longer worked out for it. The self-test holds every figure in the menu to the total read whole, through every kind of write.
-- The self-test's checks run side by side, in about 4 seconds where they took 13. Every check is still there, and there are 1,362, up from 1,309.
+- The self-test's checks run side by side, in about 4 seconds where they took 13. Every check is still there, and there are 1,375, up from 1,309.
 - Bytemeter's data folder is closed to every other account on the Mac in its own right. It relied on your Library folder being closed.
 - The app is signed with the hardened runtime, so another program can no longer load its code into Bytemeter and borrow its Location Services permission.
 - A `nettop` run that hangs is killed, where it was asked to end: one that ignored the request would have stopped per-app sampling until a restart.

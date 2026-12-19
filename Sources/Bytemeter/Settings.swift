@@ -76,6 +76,9 @@ final class Settings {
         set { set({ _capBytes = newValue }, persist: StateKey.capBytes, value: String(newValue)) }
     }
 
+    /// The cap in bytes while one is on, and 0 while none is.
+    var activeCap: UInt64 { capEnabled ? UInt64(max(0, capBytes)) : 0 }
+
     /// 1 means calendar months, which is the default. Any other day makes the
     /// month figures follow a billing cycle instead.
     var cycleStartDay: Int {

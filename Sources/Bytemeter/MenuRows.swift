@@ -46,8 +46,30 @@ enum MenuRows {
     /// The menu bar figure, a point smaller than the rows, as it has always been.
     static let statusItemFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize - 1, weight: .regular)
 
-    /// The dashboard's accent, for the bars: the one colour in the menu.
+    /// The dashboard's accent, for the bars: the one colour in the menu until
+    /// a cap is near.
     static let accent = NSColor(srgbRed: 0x35 / 255.0, green: 0xa9 / 255.0, blue: 0x9f / 255.0, alpha: 1)
+
+    /// The menu bar figure and the cap's bar from 80% of the cap, and past it.
+    /// Each reads at better than 5 to 1 on a dark and on a light menu bar.
+    static let amber = colour(light: (0x8f, 0x52, 0x00), dark: (0xff, 0xb3, 0x40))
+    static let red = colour(light: (0xb3, 0x17, 0x0f), dark: (0xff, 0x80, 0x78))
+
+    private static func colour(light: (Int, Int, Int), dark: (Int, Int, Int)) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let (r, g, b) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        }
+    }
+
+    /// The menu bar item's words, in the menu bar's own colour unless given
+    /// one. `bold` goes with red, so the two warnings differ by more than hue.
+    static func statusTitle(_ text: String, colour: NSColor?, bold: Bool) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [.font: statusItemFont]
+        if bold { attributes[.font] = NSFont.monospacedDigitSystemFont(ofSize: statusItemFont.pointSize, weight: .bold) }
+        if let colour { attributes[.foregroundColor] = colour }
+        return NSAttributedString(string: text, attributes: attributes)
+    }
 
     static func width(inset: CGFloat) -> CGFloat { inset + textColumn + trailingInset }
 
@@ -80,11 +102,11 @@ enum MenuRows {
 
     /// A sentence, grey. One wider than the figure column wraps rather than
     /// widening the menu. With `bar`, a thin bar under it, filled that far.
-    static func text(_ text: String, bar: Double? = nil, toolTip: String? = nil) -> NSMenuItem {
+    static func text(_ text: String, bar: Double? = nil, barColour: NSColor = accent, toolTip: String? = nil) -> NSMenuItem {
         let wraps = (text as NSString).size(withAttributes: [.font: textFont]).width > textColumn
         var height = wraps ? wrappedHeight(text, font: textFont) : rowHeight
         if bar != nil { height += barExtra }
-        let view = MenuRowView(content: .text(text, wraps: wraps, bar: bar), inset: inset, height: height)
+        let view = MenuRowView(content: .text(text, wraps: wraps, bar: bar, barColour: barColour), inset: inset, height: height)
         view.setAccessibilityLabel(text)
         view.toolTip = toolTip
         let row = item(view)
@@ -141,7 +163,7 @@ final class MenuRowView: NSView {
 
     enum Content {
         case header(String, trailing: String?)
-        case text(String, wraps: Bool, bar: Double?)
+        case text(String, wraps: Bool, bar: Double?, barColour: NSColor)
         case app(name: String, figure: String, share: Double)
         case caption(String)
     }
@@ -186,7 +208,7 @@ final class MenuRowView: NSView {
                 drawRight(trailing, font: MenuRows.headerFigureFont, colour: .secondaryLabelColor, right: figureRight)
             }
 
-        case let .text(text, wraps, bar):
+        case let .text(text, wraps, bar, barColour):
             let attributes: [NSAttributedString.Key: Any] = [.font: MenuRows.textFont,
                                                              .foregroundColor: NSColor.secondaryLabelColor]
             // With a bar, the line sits a little higher and the bar under it.
@@ -201,7 +223,7 @@ final class MenuRowView: NSView {
             }
             if let bar {
                 drawBar(NSRect(x: inset, y: bounds.height - 4 - MenuRows.barHeight, width: figureRight - inset,
-                               height: MenuRows.barHeight), fill: bar)
+                               height: MenuRows.barHeight), fill: bar, colour: barColour)
             }
 
         case let .app(name, figure, share):
@@ -238,16 +260,16 @@ final class MenuRowView: NSView {
         return width
     }
 
-    /// A rounded track in the faintest grey, filled in the accent from the
+    /// A rounded track in the faintest grey, filled in `colour` from the
     /// left by `fill`, from 0 to 1. Anything above 0 shows at least a sliver.
-    private func drawBar(_ rect: NSRect, fill: Double) {
+    private func drawBar(_ rect: NSRect, fill: Double, colour: NSColor = MenuRows.accent) {
         let radius = rect.height / 2
         NSColor.quaternaryLabelColor.setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
         guard fill > 0 else { return }
         var filled = rect
         filled.size.width = max(rect.height, rect.width * CGFloat(min(1, fill)))
-        MenuRows.accent.setFill()
+        colour.setFill()
         NSBezierPath(roundedRect: filled, xRadius: radius, yRadius: radius).fill()
     }
 }

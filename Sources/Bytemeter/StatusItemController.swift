@@ -25,9 +25,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Gives the item a tooltip only while the pointer is on it; see
     /// `StatusTooltip` for why.
     private var tooltip = StatusTooltip()
+    /// How the month stands against the cap, for the figure's colour, or nil
+    /// with no cap.
+    private var currentCap: CapProgress?
     /// What the item was last drawn with, so a reading that changes nothing
     /// it shows redraws nothing.
-    private var drawn: (text: String, tip: String)?
+    private var drawn: (text: String, level: CapLevel, tip: String)?
 
     var onOpenDashboard: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
@@ -98,11 +101,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// Pull the current total for whichever mode is showing, then redraw.
     func refresh() {
         let mode = settings.statusMode
+        let limit = settings.activeCap
         let now = clock()
         readData { [weak self] aggregator in
-            // Only the one figure: this runs every five seconds.
+            // Only the one figure, and the cap when one is set: this runs
+            // every five seconds.
             let figure = Headlines.figure(for: mode, aggregator: aggregator, now: now)
+            let cap = Headlines.cap(limit, aggregator: aggregator, now: now)
             DispatchQueue.main.async {
+                self?.currentCap = cap
                 self?.currentTotal = figure.totals
                 self?.currentSince = figure.since
                 self?.render()
@@ -116,7 +123,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if settings.liveSpeed {
             text += " · " + Units.rate(rateIn)
         }
-        let tip = StatusTooltip.text(mode: settings.statusMode, totals: currentTotal, since: currentSince,
+        let tip = StatusTooltip.text(mode: settings.statusMode, totals: currentTotal, since: currentSince, cap: currentCap,
                                      calendar: BytemeterCalendar(cycleStartDay: settings.cycleStartDay))
         // Before the title, whose change of width is the likely trigger, so a
         // tooltip a missed exit left is off the item by the time it resizes.
@@ -125,12 +132,22 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         apply(tooltip.offer(tip, pointerOnItem: pointerIsOnItem))
         // The figure in the menu bar is short, so most readings leave it as
         // it was: 1.2 GB stays 1.2 GB until another 100 MB has gone by. The
-        // item is drawn again only when its words change.
+        // item is drawn again only when its words or their colour change.
         if drawn?.tip != tip { button.setAccessibilityHelp(tip) }
-        if drawn?.text != text {
-            button.attributedTitle = NSAttributedString(string: text, attributes: [.font: MenuRows.statusItemFont])
+        let level = currentCap?.level ?? .under
+        if drawn?.text != text || drawn?.level != level {
+            button.attributedTitle = MenuRows.statusTitle(text, colour: colour(level), bold: level == .over)
         }
-        drawn = (text, tip)
+        drawn = (text, level, tip)
+    }
+
+    /// Nil is the menu bar's own colour, or the menu's accent.
+    private func colour(_ level: CapLevel) -> NSColor? {
+        switch level {
+        case .under: return nil
+        case .near: return MenuRows.amber
+        case .over: return MenuRows.red
+        }
     }
 
     /// The only place the item's tooltip is set: from what `StatusTooltip`
@@ -228,8 +245,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case let .period(mode, label, down, chosen, toolTip):
             return MenuRows.period(label, down: down, chosen: chosen, toolTip: toolTip,
                                    action: #selector(choosePeriod(_:)), target: self, representedObject: mode.rawValue)
-        case let .insight(text, bar, toolTip):
-            return MenuRows.text(text, bar: bar, toolTip: toolTip)
+        case let .insight(text, bar, level, toolTip):
+            return MenuRows.text(text, bar: bar, barColour: colour(level) ?? MenuRows.accent, toolTip: toolTip)
         case .separator:
             return .separator()
         }

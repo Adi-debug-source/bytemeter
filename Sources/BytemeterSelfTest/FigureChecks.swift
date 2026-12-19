@@ -508,7 +508,7 @@ func checkAsOfAMomentMatchesThatMoment() {
                                                           perAppSampling: false))
     expect(live.first, .header(MenuModel.title, trailing: "↓ 2.1 MB/s"),
            "live speed puts the download rate at the right of the header, not in a row of its own")
-    check(live.last.map { if case .insight(_, .some, _) = $0 { return true } else { return false } } == true,
+    check(live.last.map { if case .insight(_, .some, _, _) = $0 { return true } else { return false } } == true,
           "with a cap set, the cap's line, with its bar, is the insight")
 }
 
@@ -591,7 +591,7 @@ func checkMenuIsFourPeriodsInDownload() {
             case let .header(text, trailing): return text + (trailing ?? "")
             case let .warning(text, toolTip): return text + (toolTip ?? "")
             case let .period(_, label, down, _, toolTip): return label + down + (toolTip ?? "")
-            case let .insight(text, _, _): return text
+            case let .insight(text, _, _, _): return text
             case .separator: return ""
             }
         }.joined()
@@ -972,8 +972,49 @@ func checkCapSaysWhatIsLeftOrOver() {
     expect(insight(capEnabled: false, capBytes: cap), projection, "with the cap off, the menu shows the projection")
     expect(insight(capEnabled: true, capBytes: 0), projection, "and with no figure set, too")
     expect(insight(capEnabled: true, capBytes: cap),
-           .insight("52.0 of 60.0 GB, 2 days left", bar: 0.86, toolTip: CapProgress.basis),
+           .insight("52.0 of 60.0 GB, 2 days left", bar: 0.86, level: .near, toolTip: CapProgress.basis),
            "with a cap set, its line and bar replace the projection, counting 52 GB down and up, not the 50 GB down")
+}
+
+// MARK: - The menu bar figure's colour is how near the cap is
+
+func checkCapLevelWarnsFromEightyPercent() {
+    let gb: UInt64 = 1_000_000_000
+    let now = london.parseLocal("2026-09-29T21:30")!
+    func level(_ used: UInt64, of cap: UInt64) -> CapLevel { CapProgress(used: used, cap: cap, now: now, cal: london).level }
+    expect([0, 27 * gb, 48 * gb - 1].map { level($0, of: 60 * gb) }, [.under, .under, .under],
+           "up to the last byte under 80% of the cap nothing warns")
+    expect([48 * gb, 60 * gb - 1, 60 * gb].map { level($0, of: 60 * gb) }, [.near, .near, .near],
+           "from 80% up to the cap itself the figure is amber")
+    expect([60 * gb + 1, 90 * gb, .max].map { level($0, of: 60 * gb) }, [.over, .over, .over],
+           "one byte past the cap it is red")
+    expect(level(gb, of: 0), .under, "a cap of nothing never warns")
+
+    // As the menu bar asks: 70 GB down and 10 GB up this month, 50 GB in August, 1 GB of it today.
+    let db = makeDatabase()
+    addTraffic(db, at: "2026-08-20T09:00", 50 * gb, 0)
+    addTraffic(db, at: "2026-09-10T09:00", 69 * gb, 10 * gb)
+    addTraffic(db, at: "2026-09-29T09:00", gb, 0)
+    let aggregator = Aggregator(db: db, cal: london)
+    func cap(_ limit: UInt64) -> CapProgress? { Headlines.cap(limit, aggregator: aggregator, now: now) }
+    check(cap(0) == nil, "with no cap there is nothing to warn of")
+    expect(cap(101 * gb)?.level, .under, "the month's 80 GB down and up is 79% of 101 GB")
+    expect(cap(100 * gb), CapProgress(used: 80 * gb, cap: 100 * gb, now: now, cal: london),
+           "and 80% of 100 GB, download and upload together, last month left out")
+    expect(cap(100 * gb)?.level, .near, "so the figure is amber, though today is 1 GB")
+    addTraffic(db, at: "2026-09-29T21:30", 20 * gb, 1)
+    expect(cap(100 * gb)?.level, .over, "the reading that passes the cap turns it red")
+    let cycle = Aggregator(db: db, cal: BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15))
+    expect(Headlines.cap(100 * gb, aggregator: cycle, now: now)?.percent, 21, "a billing cycle counts from its own start")
+
+    // The tooltip and VoiceOver say what the colour means, and only then.
+    func tip(_ limit: UInt64) -> String {
+        StatusTooltip.text(mode: .today, totals: Totals(bytesIn: gb), since: nil, cap: cap(limit), calendar: london)
+    }
+    check(tip(100 * gb).hasPrefix("Bytemeter: Today. Down 1.00 GB, up 0 B. Monthly cap: 100% used. Click for the menu."),
+          "past the cap the tooltip says so, got: \(tip(100 * gb))")
+    check(tip(120 * gb).contains("Monthly cap: 83% used. "), "near it, the percentage")
+    expect(tip(1_000 * gb), tip(0), "and far from it, nothing")
 }
 
 // MARK: - The menu says when counting has only just started

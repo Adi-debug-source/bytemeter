@@ -79,6 +79,7 @@ let everyCheck: [() -> Void] = [
     checkDataFolderIsPrivate,
     checkReadOnlyOpenChangesNothing,
     checkCapSaysWhatIsLeftOrOver,
+    checkCapLevelWarnsFromEightyPercent,
     checkMonthByMonthNamesItsPeriods,
     checkMenuSaysWhenRecordingStops,
     checkMenuSaysCountingHasJustStarted,

@@ -73,4 +73,14 @@ public struct Headlines {
             return (aggregator.runningTotals(range, now: now), BytemeterCalendar.date(fromMinute: range.start))
         }
     }
+
+    /// How the month or cycle stands against a cap of `limit` bytes, or nil
+    /// with no cap. The menu bar asks with its figure, after every reading,
+    /// so this is a running total too. It counts the month whatever period
+    /// the figure shows.
+    public static func cap(_ limit: UInt64, aggregator: Aggregator, now: Date) -> CapProgress? {
+        guard limit > 0 else { return nil }
+        let used = aggregator.runningTotals(aggregator.cal.thisCycle(now), now: now)
+        return CapProgress(used: used.total, cap: limit, now: now, cal: aggregator.cal)
+    }
 }
