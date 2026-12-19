@@ -94,9 +94,12 @@ public final class Database {
     /// Set after `init`, so the migration's statements are never seen.
     public var statementObserver: ((String) -> Void)?
 
-    /// One sum over a stretch of `samples` that is over, kept between the
-    /// menu bar's readings; see `settledTotals`.
-    private var settled: (range: MinuteRange, totals: Totals, dataVersion: Int64)?
+    /// Sums over stretches of `samples` that are over, by where each starts,
+    /// kept for the menu bar figure and the menu; see `settledTotals`.
+    private var settled: [Int64: (range: MinuteRange, totals: Totals, dataVersion: Int64)] = [:]
+    /// The figures ask from five starts: today, the last 7 and 30 days, the
+    /// month or cycle, and all time. The rest is room for a new day's starts.
+    private static let mostSettled = 8
     /// True while `writeBuckets` runs, whose rows it accounts for itself.
     private var writingBuckets = false
     /// How many times `settledTotals` summed a whole stretch from the table
@@ -193,7 +196,7 @@ public final class Database {
         try guardOpenTransaction(sql)
         // Free-form SQL can drop or empty a table without changing a row
         // SQLite reports, so a kept sum never outlives one.
-        settled = nil
+        settled = [:]
         do { try rawExec(sql) } catch { noteFault(error); throw error }
     }
 
@@ -202,7 +205,7 @@ public final class Database {
         // An insert or an update is always reported row by row, and ends a
         // kept sum only if it touches `samples`. Anything else might be a
         // delete of a whole table, which is not reported; see `settledTotals`.
-        if !(sql.hasPrefix("INSERT") || sql.hasPrefix("UPDATE")) { settled = nil }
+        if !(sql.hasPrefix("INSERT") || sql.hasPrefix("UPDATE")) { settled = [:] }
         do {
             let statement = try prepare(sql)
             statement.bind(binds)
@@ -495,11 +498,12 @@ public final class Database {
     /// It exists for the menu bar figure, which is asked for after every
     /// reading. On 90 days of minute rows the all time figure took 20
     /// milliseconds every 5 seconds, nearly all of it adding up hours that
-    /// ended long ago. `Aggregator.runningTotals` splits its range at the
+    /// ended long ago. The menu asks for five such figures each time it
+    /// opens. `Aggregator.runningTotals` splits its range at the
     /// start of the current hour, keeps the earlier part here and reads the
     /// current hour fresh each time.
     ///
-    /// The kept sum is thrown away by anything that could change a row in
+    /// A kept sum is thrown away by anything that could change a row in
     /// its stretch:
     /// 1. `writeBuckets`, when a bucket falls inside the stretch, as the
     ///    minutes of a sleep do when they are filled in on waking;
@@ -511,7 +515,7 @@ public final class Database {
     ///    is the one change SQLite makes without reporting a row;
     /// 4. a commit by another connection or process, which moves
     ///    `PRAGMA data_version`.
-    /// One sum is kept, for one start. Asked for a stretch with the same
+    /// One sum is kept for each start. Asked for a stretch with the same
     /// start and a later end, as each new hour does, the minutes between are
     /// added to it rather than the whole stretch read again.
     ///
@@ -522,21 +526,21 @@ public final class Database {
     /// whether another connection has written, nothing is kept or trusted.
     public func settledTotals(_ range: MinuteRange, sum: (MinuteRange) -> Totals?) -> Totals? {
         guard let version = dataVersion() else {
-            settled = nil
+            settled = [:]
             return sum(range)
         }
-        if let kept = settled, kept.dataVersion == version, kept.range.start == range.start,
-           kept.range.end <= range.end {
+        if let kept = settled[range.start], kept.dataVersion == version, kept.range.end <= range.end {
             if kept.range.end == range.end { return kept.totals }
-            settled = nil
+            settled[range.start] = nil
             guard let added = sum(MinuteRange(start: kept.range.end, end: range.end)) else { return nil }
-            settled = (range, kept.totals + added, version)
+            settled[range.start] = (range, kept.totals + added, version)
             return kept.totals + added
         }
-        settled = nil
+        settled[range.start] = nil
         settledSumsRead += 1
         guard let totals = sum(range) else { return nil }
-        settled = (range, totals, version)
+        if settled.count >= Self.mostSettled { settled = [:] }
+        settled[range.start] = (range, totals, version)
         return totals
     }
 
@@ -551,14 +555,14 @@ public final class Database {
     /// Has SQLite say whenever a row of `samples` is inserted, updated or
     /// deleted on this connection. `writeBuckets` knows which minutes it
     /// writes and settles those itself; every other change ends the kept
-    /// sum, so a new way of writing the table cannot leave it stale. The hook
+    /// sums, so a new way of writing the table cannot leave it stale. The hook
     /// only clears a value: it runs inside the statement making the change,
     /// where nothing may be asked of the connection.
     private func watchSampleRows() {
         sqlite3_update_hook(handle, { context, _, _, table, _ in
             guard let context, let table, strcmp(table, "samples") == 0 else { return }
             let database = Unmanaged<Database>.fromOpaque(context).takeUnretainedValue()
-            if !database.writingBuckets { database.settled = nil }
+            if !database.writingBuckets { database.settled = [:] }
         }, Unmanaged.passUnretained(self).toOpaque())
     }
 
@@ -670,7 +674,9 @@ public final class Database {
         guard !buckets.isEmpty else { return }
         // A bucket in a stretch whose sum is kept ends that sum; a bucket
         // after it, which is every ordinary reading, leaves it standing.
-        if let kept = settled, buckets.contains(where: { $0.minute < kept.range.end }) { settled = nil }
+        settled = settled.filter { _, kept in
+            !buckets.contains { $0.minute >= kept.range.start && $0.minute < kept.range.end }
+        }
         writingBuckets = true
         defer { writingBuckets = false }
         let sql = """

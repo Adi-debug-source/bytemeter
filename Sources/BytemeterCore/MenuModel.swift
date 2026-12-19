@@ -34,16 +34,18 @@ public struct MenuApp: Equatable {
     public let share: Double
 }
 
-/// Everything the menu needs, gathered in one pass on the database queue.
-/// The totals and the projection come from `Headlines`, the same figures the
-/// dashboard and the menu bar show.
+/// Everything the menu needs, gathered in one pass on the database queue,
+/// while the menu waits to open. So the totals are running totals, as the
+/// menu bar's is (`Headlines.figure`), and nothing is worked out that the menu
+/// does not show. The self-test holds each to the matching headline, which the
+/// dashboard shows and which is always read whole.
 public struct MenuSnapshot {
     public let today: Totals
     public let last7: Totals
     public let last30: Totals
     /// For the cap, which counts the month or billing cycle.
     public let thisMonth: Totals
-    /// Worded once, in `Headlines`, for the menu and the dashboard alike.
+    /// Worded once, in `ProjectionWording`, for the menu and the dashboard alike.
     public let projection: ProjectionWording
     public let allTime: AllTimeSummary
     public let cal: BytemeterCalendar
@@ -58,13 +60,15 @@ public struct MenuSnapshot {
     /// a fixed moment for a demo or a test.
     public init(aggregator: Aggregator, now: Date) {
         let cal = aggregator.cal
-        let headlines = Headlines(aggregator: aggregator, now: now)
-        today = headlines.today
-        last7 = headlines.last7
-        last30 = headlines.last30
-        thisMonth = headlines.thisMonth
-        projection = headlines.projection
-        allTime = headlines.allTime
+        func running(_ mode: StatusMode) -> Totals {
+            Headlines.figure(for: mode, aggregator: aggregator, now: now).totals
+        }
+        today = running(.today)
+        last7 = running(.last7)
+        last30 = running(.last30)
+        allTime = aggregator.allTime(now: now, totals: running(.allTime))
+        thisMonth = aggregator.runningTotals(cal.thisCycle(now), now: now)
+        projection = ProjectionWording(projected: aggregator.projection(now: now, soFar: thisMonth), now: now, cal: cal)
         self.cal = cal
         self.now = now
         topTalkers = aggregator.topTalkers(cal.today(now), limit: MenuModel.topAppsLimit)

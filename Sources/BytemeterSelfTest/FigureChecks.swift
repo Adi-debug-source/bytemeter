@@ -658,18 +658,23 @@ func checkMenuBarFigureIsARunningTotal() {
     let aggregator = Aggregator(db: db, cal: london)
     var now = london.parseLocal("2026-10-08T12:20")!
 
-    /// Every mode's running figure against the headline read whole. One
-    /// sum is kept at a time, so all time is asked first, while its sum from
-    /// the step before is still the one kept, and again last, to leave it
-    /// kept for the step after.
+    /// Every mode's running figure, and every figure in the menu, against the
+    /// headline read whole. The sums kept in one step are still there in the
+    /// next, so a step that should have ended one and did not shows here.
     func agrees(_ step: String) {
         let headlines = Headlines(aggregator: aggregator, now: now)
-        for mode in [StatusMode.allTime] + StatusMode.allCases {
+        for mode in StatusMode.allCases {
             let running = Headlines.figure(for: mode, aggregator: aggregator, now: now)
             let whole = headlines.figure(for: mode)
             check(running.totals == whole.totals && running.since == whole.since,
                   "\(step): the menu bar's \(mode.label) is the headline read whole")
         }
+        let menu = MenuSnapshot(aggregator: aggregator, now: now)
+        expect([menu.today, menu.last7, menu.last30, menu.thisMonth, menu.allTime.totals, menu.allTime.perDay],
+               [headlines.today, headlines.last7, headlines.last30, headlines.thisMonth, headlines.allTime.totals,
+                headlines.allTime.perDay], "\(step): the menu's totals are the headlines read whole")
+        check(menu.projection == headlines.projection && menu.allTime.since == headlines.allTime.since
+              && menu.allTime.days == headlines.allTime.days, "\(step): and so are its projection and start date")
     }
     /// All time alone, and how many times its kept sum has been read from the table.
     func allTime(_ step: String, reads expected: Int) {
@@ -692,28 +697,38 @@ func checkMenuBarFigureIsARunningTotal() {
     expect(Headlines.figure(for: .allTime, aggregator: aggregator, now: now).totals.bytesIn, 13_051_000_000,
            "in the next hour: and it holds every byte so far")
 
-    // Waking fills in the minutes of the sleep, which are in hours already summed.
+    // Waking fills in the minutes of the sleep, which are in hours already
+    // summed: in every stretch but today's, whose sum stands.
+    agrees("before a sleep is filled in")
+    let summed = db.settledSumsRead
     addTraffic(db, at: "2026-10-07T03:00", 800_000, 80_000)
-    allTime("after a sleep is filled in", reads: 2)
+    allTime("after a sleep is filled in", reads: summed + 1)
+    agrees("after a sleep is filled in")
+    expect(db.settledSumsRead, summed + 4, "only the four sums holding the sleep were read again, not today's")
 
     // A row changed without `writeBuckets`, three ways, each of which SQLite reports.
     let past = londonMinute("2026-10-06T14:00")
     try? db.run("UPDATE samples SET bytes_in=bytes_in+5 WHERE minute=?;", [.int(past)])
-    allTime("after an update", reads: 3)
+    allTime("after an update", reads: db.settledSumsRead + 1)
+    agrees("after an update")
     try? db.run("""
         INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?)
         ON CONFLICT(minute,iface,ssid) DO UPDATE SET bytes_in=bytes_in+excluded.bytes_in;
         """, [.int(past), .text("en0"), .text(ssidPlaceholder), .int(11), .int(0)])
-    allTime("after an insert that lands on a row", reads: 4)
+    allTime("after an insert that lands on a row", reads: db.settledSumsRead + 1)
+    agrees("after an insert that lands on a row")
     try? db.run("INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?);",
                 [.int(past + 1), .text("en1"), .text(ssidPlaceholder), .int(13), .int(1)])
-    allTime("after a new row", reads: 5)
+    allTime("after a new row", reads: db.settledSumsRead + 1)
+    agrees("after a new row")
     try? db.run("DELETE FROM samples WHERE minute=?;", [.int(past + 1)])
-    allTime("after a delete", reads: 6)
+    allTime("after a delete", reads: db.settledSumsRead + 1)
+    agrees("after a delete")
 
     // Free-form SQL, which can empty a table without a row being reported.
     try? db.exec("DELETE FROM samples WHERE minute=\(londonMinute("2026-10-07T03:00"));")
-    allTime("after exec", reads: 7)
+    allTime("after exec", reads: db.settledSumsRead + 1)
+    agrees("after exec")
 
     // A past bucket in a transaction that rolls back changes nothing.
     struct Stop: Error {}

@@ -5,17 +5,21 @@ import BytemeterCore
 // What every check file shares: the counters and the two ways to record a
 // check, the scratch folder every database goes in, and the helpers more than
 // one subject uses to build a database or read one back, or to read a line of
-// the CSV export. main.swift runs the checks in order and prints the result.
+// the CSV export. main.swift runs the checks and prints the result.
 
 var checksRun = 0
 var failures: [String] = []
+/// The checks run side by side and all report through `check`.
+private let tally = NSLock()
 
 func check(_ condition: Bool, _ message: String) {
+    tally.lock(); defer { tally.unlock() }
     checksRun += 1
     if !condition { failures.append(message) }
 }
 
 func expect<T: Equatable>(_ actual: T, _ expected: T, _ message: String) {
+    tally.lock(); defer { tally.unlock() }
     checksRun += 1
     if actual != expected { failures.append("\(message): expected \(expected), got \(actual)") }
 }

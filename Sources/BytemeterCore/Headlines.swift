@@ -1,9 +1,8 @@
 import Foundation
 
-/// The headline figures, worked out in one place for everything that shows
-/// them: the menu, the dashboard, and the menu bar figure, which is one of
-/// them. The menu and the dashboard each used to run the same queries for
-/// themselves, so only care kept the two in step.
+/// The headline figures, worked out in one place and always read whole: what
+/// the dashboard shows, and what the self-test holds the menu and the menu bar
+/// figure to, since those two use running totals (`figure`).
 ///
 /// Like every figure, they are read from `samples` when asked, as of `now`.
 public struct Headlines {
@@ -33,7 +32,7 @@ public struct Headlines {
     /// The dashboard, which shows today's hours and reads the last five
     /// weeks of minute rows anyway, passes both in: `hourlyToday` is
     /// `hourly(day: now, now: now)`, and the peak day reads its rows from
-    /// `fetched`. The menu passes neither, and each is worked out here.
+    /// `fetched`. Without them, each is worked out here.
     public init(aggregator: Aggregator, now: Date, hourlyToday: [Totals]? = nil, from fetched: FetchedMinutes? = nil) {
         let cal = aggregator.cal
         today = aggregator.totals(cal.today(now))

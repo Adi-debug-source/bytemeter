@@ -504,12 +504,13 @@ public struct Aggregator {
 
     /// Every byte on record from the earliest minute up to and including the
     /// current one, so that, like every other figure, it can be asked as of
-    /// an earlier moment.
-    public func allTime(now: Date) -> AllTimeSummary {
+    /// an earlier moment. A caller that already holds the total passes it in
+    /// as `known`, as for the averages.
+    public func allTime(now: Date, totals known: Totals? = nil) -> AllTimeSummary {
         guard let range = allTimeRange(now: now) else {
             return AllTimeSummary(totals: Totals(), since: nil, days: 0, perDay: Totals())
         }
-        let totals = totals(range)
+        let totals = known ?? totals(range)
         let since = BytemeterCalendar.date(fromMinute: range.start)
         let days = max(0, now.timeIntervalSince(since)) / 86_400.0
         // Under a day, the figure so far stands as the day's figure, the same
