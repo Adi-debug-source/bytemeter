@@ -44,7 +44,7 @@ final class NettopSampler {
         tally.forget()
     }
 
-    private func runNettop() -> String? {
+    private func runNettop() -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
         process.arguments = Self.arguments
@@ -55,7 +55,7 @@ final class NettopSampler {
         process.standardInput = FileHandle.nullDevice
 
         do { try process.run() } catch {
-            logError("Bytemeter: could not run nettop: \(error)")
+            logEvent("Bytemeter: could not run nettop: \(error)")
             return nil
         }
 
@@ -76,11 +76,15 @@ final class NettopSampler {
         process.waitUntilExit()
         watchdog.cancel()
 
-        guard !timedOut.get(), process.terminationStatus == 0 else {
-            logError("Bytemeter: nettop sample discarded, incomplete output.")
+        guard !timedOut.get() else {
+            logEvent("Bytemeter: nettop sample discarded: it had not finished after 10 seconds.")
             return nil
         }
-        return String(data: data, encoding: .utf8)
+        guard process.terminationStatus == 0 else {
+            logEvent("Bytemeter: nettop sample discarded: it ended with status \(process.terminationStatus).")
+            return nil
+        }
+        return data
     }
 }
 

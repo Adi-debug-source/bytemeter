@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy would double every figure. Step aside quietly.
         guard SingleInstance.claim(at: DataFolder.lock) else {
-            logError("Bytemeter: another copy is already running, quitting.")
+            logEvent("Bytemeter: another copy is already running, quitting.")
             NSApp.terminate(nil)
             return
         }
@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             db = try Database(path: path)
         } catch {
-            logError("Bytemeter: \(error)")
+            logEvent("Bytemeter: \(error)")
             let alert = NSAlert()
             alert.messageText = "Bytemeter could not open its database"
             alert.informativeText = "\(error)\n\nThe file is at \(path)."
@@ -35,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+
+        db.log = logEvent
 
         let queue = dbQueue
         let database = db!
@@ -110,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let url = try DashboardGenerator.write(data: data, folder: folder)
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
             } catch {
-                logError("Bytemeter: dashboard failed: \(error)")
+                logEvent("Bytemeter: dashboard failed: \(error)")
             }
         }
     }

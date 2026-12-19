@@ -82,7 +82,7 @@ Scripts/measure_idle.sh
 ```
 
 1. `--measure` times the engine's repeated work on 90 days of minute rows: a reading, reading the interface counters, the menu bar figure in each of its four modes, a per-app write, the menu, the dashboard and opening the database. Each line is a median. It checks nothing and is no part of the gate.
-2. `Scripts/measure_idle.sh` starts the built app with a home folder of its own, holding a demo database, watches it for two minutes and prints its processor time and memory. A second Bytemeter item shows in the menu bar while it runs. It takes its own lock and counts into its own file, so the installed app and its data are left alone, and it removes what it made. `--mode` picks the menu bar figure, `--live-speed` switches the live speed on, and `--binary` points it at another build, which is how an older version is measured for comparison.
+2. `Scripts/measure_idle.sh` starts the built app with a home folder of its own, holding a demo database, watches it for two minutes and prints its processor time, that of the `nettop` runs it starts, and its memory. A second Bytemeter item shows in the menu bar while it runs. It takes its own lock and counts into its own file, so the installed app and its data are left alone, and it removes what it made. `--mode` picks the menu bar figure, `--live-speed` switches the live speed on, and `--binary` points it at another build, which is how an older version is measured for comparison.
 
 For the figures to be comparable, run both on a quiet Mac. The idle figures of each release are in the CHANGELOG.
 

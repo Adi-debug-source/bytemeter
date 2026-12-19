@@ -1,5 +1,6 @@
 #!/bin/bash
-# What Bytemeter costs while it sits in the menu bar: processor time and
+# What Bytemeter costs while it sits in the menu bar: processor time, its own
+# and that of the nettop runs it starts, and
 # memory of the real app, sampling for real, over a stretch of doing nothing.
 #
 #   Scripts/measure_idle.sh [--binary PATH] [--seconds N] [--mode MODE] [--live-speed]
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
         --seconds) seconds="$2"; shift 2 ;;
         --mode) mode="$2"; shift 2 ;;
         --live-speed) live=1; shift ;;
-        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Did not expect \"$1\". Try --help." >&2; exit 2 ;;
     esac
 done
@@ -65,6 +66,20 @@ cpu_centiseconds() {
         total = 0
         for (i = 1; i <= NF; i++) { n = split($i, part, ":"); t = 0; for (j = 1; j <= n; j++) t = t * 60 + part[j]; total += t }
         printf "%d", total * 100 + 0.5 }'
+}
+
+# The same for the nettop runs it has started and seen end. ps leaves them out;
+# the kernel keeps them as the process's child time, in mach time units.
+nettop_centiseconds() {
+    python3 -I - "$1" <<'PY'
+import ctypes, sys
+lib = ctypes.CDLL(None)
+usage, base = (ctypes.c_uint64 * 64)(), (ctypes.c_uint32 * 2)()
+if lib.proc_pid_rusage(int(sys.argv[1]), 2, ctypes.byref(usage)) != 0:    # RUSAGE_INFO_V2
+    sys.exit("could not read the child time of " + sys.argv[1])
+lib.mach_timebase_info(ctypes.byref(base))
+print(round((usage[12] + usage[13]) * base[0] / base[1] / 1e7))    # ri_child_user_time, ri_child_system_time
+PY
 }
 
 # The dashboard and the bare launch, timed before the app starts, best of five.
@@ -100,8 +115,10 @@ kill -0 "$pid" 2>/dev/null || { echo "Bytemeter did not stay running:" >&2; cat 
 startup="$(cpu_centiseconds "$pid")"
 sleep 5
 before="$(cpu_centiseconds "$pid")"
+nettop_before="$(nettop_centiseconds "$pid")"
 sleep "$seconds"
 after="$(cpu_centiseconds "$pid")"
+nettop_after="$(nettop_centiseconds "$pid")"
 rss_kb="$(ps -o rss= -p "$pid" | tr -d ' ')"
 footprint="$(footprint "$pid" 2>/dev/null | sed -n 's/.*Footprint: \([0-9.]* [A-Z]*\).*/\1/p' | head -1 || true)"
 
@@ -110,6 +127,8 @@ echo "Bytemeter idle cost: $binary"
 echo "  figure $mode, live speed $([ "$live" = 1 ] && echo on || echo off), watched for $seconds seconds"
 awk -v used="$used" -v seconds="$seconds" 'BEGIN {
     printf "  processor time while idle        %.2f s, %.3f%% of one core\n", used / 100, used / seconds }'
+awk -v used="$((nettop_after - nettop_before))" -v seconds="$seconds" 'BEGIN {
+    printf "  and its nettop runs              %.2f s, %.3f%% of one core\n", used / 100, used / seconds }'
 awk -v startup="$startup" 'BEGIN { printf "  processor time, first 5 seconds  %.2f s\n", startup / 100 }'
 awk -v kb="$rss_kb" 'BEGIN { printf "  memory, resident                 %.1f MB\n", kb / 1024 }'
 [ -n "$footprint" ] && echo "  memory, footprint                $footprint"

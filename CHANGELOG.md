@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- An app with a long accented or Japanese name no longer blanks the per-app figures of every app. `nettop` cuts a name at 15 bytes, which can fall part way through a character, and Bytemeter then dropped the whole sample without a word, for as long as that app ran. Only the broken character is lost now. The interface totals were never affected.
+- Each line in the log starts with the date and time, and a discarded `nettop` sample says why: it ran past 10 seconds, or it ended with an error.
+- The README's processor figure counts the `nettop` runs Bytemeter starts, which it left out, and `Scripts/measure_idle.sh` prints them.
+
 ## 1.4.1, 21 November 2026
 
 A wording release. No figure changes, and the self-test runs the same 1,309 checks as 1.4.0.

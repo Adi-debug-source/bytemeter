@@ -217,7 +217,7 @@ final class Sampler {
         do {
             try Maintenance.runIfDue(db: db, now: Date())
         } catch {
-            logError("Bytemeter: the tidy up failed and was rolled back: \(error)")
+            logEvent("Bytemeter: the tidy up failed and was rolled back: \(error)")
         }
     }
 

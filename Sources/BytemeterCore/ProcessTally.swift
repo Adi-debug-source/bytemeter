@@ -11,6 +11,14 @@ public struct ProcessTally {
 
     public init() {}
 
+    /// One run's raw output. nettop cuts a name at 15 bytes, which can fall
+    /// part way through an accented or Japanese character, so the bytes are
+    /// not always valid UTF-8. Read strictly, one such name would lose the
+    /// figures of every process; here the broken character alone is replaced.
+    public static func parse(_ output: Data) -> [String: (bytesIn: UInt64, bytesOut: UInt64)] {
+        parse(String(decoding: output, as: UTF8.self))
+    }
+
     /// One run's output as cumulative totals keyed by "name.pid". Each row
     /// reads "name.pid,bytes_in,bytes_out,"; the header, whose first field
     /// is empty, and any line that does not hold a name and two numbers are
@@ -74,11 +82,13 @@ public struct ProcessTally {
     }
 
     /// "Example Helper.512" becomes "Example Helper". Process names can contain
-    /// dots, so only a trailing all digit segment is treated as the pid.
+    /// dots, so only a trailing all digit segment is treated as the pid. The
+    /// mark `parse` leaves where nettop cut a character in two goes with it.
     static func displayName(fromKey key: String) -> String {
         guard let dot = key.lastIndex(of: "."), dot != key.startIndex else { return key }
         let tail = key[key.index(after: dot)...]
         guard !tail.isEmpty, tail.allSatisfy({ $0.isNumber }) else { return key }
-        return String(key[key.startIndex..<dot])
+        let name = key[key.startIndex..<dot]
+        return String(name.hasSuffix("\u{FFFD}") && name.count > 1 ? name.dropLast() : name)
     }
 }
