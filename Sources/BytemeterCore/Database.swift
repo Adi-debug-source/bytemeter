@@ -125,6 +125,15 @@ public final class Database {
         try migrate()
     }
 
+    /// Makes `folder` if need be and closes it to every other account on the
+    /// Mac, and so everything in it: the database, the dashboard, the export
+    /// and any copy beside them. For the app's own folder, which holds app and
+    /// network names; a folder named on the command line is its owner's to set.
+    public static func keepPrivate(folder: String) {
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+    }
+
     /// How long a statement waits for another connection's write lock, in
     /// milliseconds, before it fails as busy. Ordinary writes hold it for
     /// milliseconds, so this is reached only when something holds it far

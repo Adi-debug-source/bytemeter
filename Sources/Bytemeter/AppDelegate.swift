@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        Database.keepPrivate(folder: DataFolder.url.path)
         let path = DataFolder.database.path
 
         do {

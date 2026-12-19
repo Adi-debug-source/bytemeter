@@ -62,12 +62,14 @@ final class NettopSampler {
         // A watchdog, so a wedged nettop can never stall sampling for good.
         // If it fires, the output is half a list, and a half list is worse than
         // none: the processes missing from it would look brand new next time.
-        // So a terminated run is discarded rather than parsed.
+        // So a stopped run is discarded rather than parsed. Killed, not asked
+        // to end: the read below waits for as long as nettop lives, so one
+        // that ignored the request would stop per-app sampling for good.
         let timedOut = LockedFlag(false)
         let watchdog = DispatchWorkItem {
             if process.isRunning {
                 timedOut.set(true)
-                process.terminate()
+                kill(process.processIdentifier, SIGKILL)
             }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)

@@ -76,6 +76,7 @@ let everyCheck: [() -> Void] = [
     checkMenuIsFourPeriodsInDownload,
     checkProcessNames,
     checkRecentEventsStopAtTheMoment,
+    checkDataFolderIsPrivate,
     checkReadOnlyOpenChangesNothing,
     checkCapSaysWhatIsLeftOrOver,
     checkMonthByMonthNamesItsPeriods,

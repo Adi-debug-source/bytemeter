@@ -39,6 +39,7 @@ for each product linked.
 | `Sources/BytemeterSelfTest` | the checks, one file per subject, with the shared helpers and fixtures in `Harness.swift` |
 | `VERSION` | the version and build number, and the only place either lives |
 | `Scripts/Info.plist` | template for the app's `Info.plist` |
+| `Scripts/Bytemeter.entitlements` | the one permission the app is signed with: Location Services, for the Wi-Fi network name |
 | `Scripts/bytemeter.plist` | template for the LaunchAgent that starts it at login |
 | `Resources/AppIcon.icns` | the icon, committed as a binary |
 | `Resources/Fonts/` | the dashboard's two fonts, their licences, and a README on where they came from |

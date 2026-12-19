@@ -250,6 +250,23 @@ func checkOpenWaitsOutAnotherUpgrade() {
     released.wait()
 }
 
+// MARK: - The app's folder is closed to other accounts
+
+func checkDataFolderIsPrivate() {
+    func mode(_ path: String) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
+    }
+    let old = scratchFolder + "open_\(UUID().uuidString)"
+    try! FileManager.default.createDirectory(atPath: old, withIntermediateDirectories: true,
+                                             attributes: [.posixPermissions: 0o755])
+    expect(mode(old), 0o755, "a folder as earlier versions made it is open to read")
+    Database.keepPrivate(folder: old)
+    expect(mode(old), 0o700, "and is closed to other accounts")
+    let new = scratchFolder + "new_\(UUID().uuidString)"
+    Database.keepPrivate(folder: new)
+    expect(mode(new), 0o700, "a new one is made closed")
+}
+
 // MARK: - The demo opens its database strictly read only
 
 func checkReadOnlyOpenChangesNothing() {

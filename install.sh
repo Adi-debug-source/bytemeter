@@ -236,6 +236,10 @@ assemble_bundle() {
     local app="$WORK/$NAME.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$BIN" "$app/Contents/MacOS/$NAME"
+    # Local symbols are over a quarter of the binary and only name private
+    # functions in a crash report. strip always warns that the signature no
+    # longer holds; the app is signed below.
+    strip -x "$app/Contents/MacOS/$NAME" 2>/dev/null || die "strip failed"
     cp "$SRC/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
     mkdir -p "$app/Contents/Resources/Fonts"
     for doc in "${FONT_DOCS[@]}"; do
@@ -251,9 +255,12 @@ assemble_bundle() {
     # signing: it is deprecated and has produced signatures the loader rejects.
     # Checking with --deep is fine. The linker has already signed the binary,
     # so codesign always says it is replacing a signature; that is shown only
-    # if signing fails.
+    # if signing fails. The hardened runtime keeps another program from loading
+    # its code into Bytemeter and borrowing its Location Services permission;
+    # under it, that permission has to be declared, which the entitlement does.
     local said
-    said="$(codesign --force --sign - "$app" 2>&1)" || { printf '%s\n' "$said" >&2; die "signing failed"; }
+    said="$(codesign --force --options runtime --entitlements "$SRC/Scripts/Bytemeter.entitlements" \
+        --sign - "$app" 2>&1)" || { printf '%s\n' "$said" >&2; die "signing failed"; }
     codesign --verify --deep --strict "$app"
 }
 
@@ -286,7 +293,8 @@ elif [ "$DRY" = 1 ]; then
     say "    $SRC/Scripts/Info.plist, with version $VERSION and build $BUILD"
     say "    $SRC/Resources/AppIcon.icns"
     say "    $SRC/Resources/Fonts/: ${FONT_DOCS[*]}, the fonts' licences and notes"
-    say "would sign it ad hoc: codesign --force --sign -, then codesign --verify --deep --strict"
+    say "would strip its local symbols: strip -x"
+    say "would sign it ad hoc, with the hardened runtime and Scripts/Bytemeter.entitlements, then check the signature"
 else
     WORK="$(mktemp -d -t bytemeter)"
     build_binary
