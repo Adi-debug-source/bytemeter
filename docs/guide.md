@@ -44,7 +44,7 @@ Seven sections, and an eighth once a second month begins:
 2. The last 30 days, with a seven-day average of whole days counted, which stops at yesterday because today is not over.
 3. A day-of-week against hour-of-day heatmap, an average over the last four whole weeks, so every weekday counts the same.
 4. Top talkers, per app.
-5. Idle against active.
+5. Idle against active, with While you were away under it: the five apps that used the most in the minutes nobody was at the Mac, over the last 30 days. What an app moves while the Mac sleeps is read after it wakes, so it may not show there.
 6. Per interface, each under the name macOS gives its port, such as Wi-Fi (en0) or iPhone USB (en7), so a phone sharing its connection over a cable is told apart from the Wi-Fi.
 7. Per network.
 8. Month by month, once a second month begins.

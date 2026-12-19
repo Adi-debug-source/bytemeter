@@ -35,6 +35,7 @@ let everyCheck: [() -> Void] = [
     checkPruningLosesNoByte,
     checkWeekStartsOnMonday,
     checkTopTalkersRankByTotal,
+    checkTopTalkersWhileAway,
     checkStatusModesCycle,
     checkOnlySpreadRowsAreEstimated,
     checkMeasuredBytesNeverClearTheMark,

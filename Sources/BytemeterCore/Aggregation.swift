@@ -327,13 +327,21 @@ public struct Aggregator {
         return out
     }
 
-    public func topTalkers(_ range: MinuteRange, limit: Int) -> [TopTalker] {
+    /// The apps that moved the most in a range. With `whileAway`, only in its
+    /// idle minutes: those whose every row is idle, as in `minuteRows`. What
+    /// an app moved during a sleep is read after waking and filed in that
+    /// minute, so it is left out when someone was there to wake the Mac.
+    public func topTalkers(_ range: MinuteRange, limit: Int, whileAway: Bool = false) -> [TopTalker] {
         var out: [TopTalker] = []
+        let bounds: [Binding] = [.int(range.start), .int(range.end)]
+        let idleOnly = """
+            AND minute IN (SELECT minute FROM samples WHERE minute>=? AND minute<? GROUP BY minute HAVING MIN(idle)=1)
+            """
         try? db.query("""
             SELECT proc, SUM(bytes_in), SUM(bytes_out) FROM proc_samples
-            WHERE minute>=? AND minute<? GROUP BY proc
+            WHERE minute>=? AND minute<? \(whileAway ? idleOnly : "") GROUP BY proc
             ORDER BY SUM(bytes_in)+SUM(bytes_out) DESC LIMIT ?;
-            """, [.int(range.start), .int(range.end), .int(Int64(limit))]) { row in
+            """, bounds + (whileAway ? bounds : []) + [.int(Int64(limit))]) { row in
             out.append(TopTalker(name: row.string(0),
                                  totals: Totals(bytesIn: row.uint(1), bytesOut: row.uint(2))))
         }

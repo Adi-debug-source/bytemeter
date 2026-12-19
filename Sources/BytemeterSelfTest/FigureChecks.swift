@@ -52,6 +52,32 @@ func checkTopTalkersRankByTotal() {
     expect(talkers.count, 2, "both processes are listed")
 }
 
+// MARK: - Apps while away are ranked over idle minutes alone
+
+func checkTopTalkersWhileAway() {
+    let db = makeDatabase()
+    func minute(_ minute: Int64, _ iface: String, idle: Bool) {
+        db.addBuckets([BucketDelta(minute: minute, iface: iface, bytesIn: 1_000, bytesOut: 100)], ssid: ssidPlaceholder, idle: idle)
+    }
+    minute(10, "en0", idle: true)
+    minute(11, "en0", idle: false)
+    minute(12, "en0", idle: true)
+    minute(12, "en1", idle: false)     // someone was there by the time the second interface was read
+    minute(13, "en0", idle: true)
+    minute(30, "en0", idle: true)      // after the range
+    for at in Int64(10)...14 {         // 14 has per-app rows and no interface row, so nobody knows
+        db.addProcBuckets(minute: at, deltas: ["Backup": (100, 1), "Safari": (at == 11 ? 90_000 : 10, 0)])
+    }
+    db.addProcBuckets(minute: 30, deltas: ["Later": (9_000, 0)])
+    let aggregator = Aggregator(db: db, cal: london)
+    let range = MinuteRange(start: 0, end: 20)
+    func flat(_ talkers: [TopTalker]) -> [String] { talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" } }
+    expect(flat(aggregator.topTalkers(range, limit: 5, whileAway: true)), ["Backup 200 2", "Safari 20 0"],
+           "only wholly idle minutes in the range count, so the app busiest with someone there comes second")
+    expect(flat(aggregator.topTalkers(range, limit: 1, whileAway: true)), ["Backup 200 2"], "and no more are listed than asked for")
+    expect(flat(aggregator.topTalkers(range, limit: 5)), ["Safari 90040 0", "Backup 500 5"], "while Top talkers still counts every minute")
+}
+
 // MARK: - Menu bar mode cycling
 
 func checkStatusModesCycle() {

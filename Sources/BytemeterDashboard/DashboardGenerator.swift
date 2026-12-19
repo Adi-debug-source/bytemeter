@@ -181,6 +181,7 @@ public enum DashboardGenerator {
               \(miniRow("Active", data.activeTotals.total, of: data.activeTotals.total &+ data.idleTotals.total))
               \(miniRow("Idle", data.idleTotals.total, of: data.activeTotals.total &+ data.idleTotals.total))
             </dl>
+            \(awaySection(data))
             <div class="panel-head tight"><h2>Per interface, last 30 days</h2></div>
             \(breakdownList(data.byInterfaceNamed))
             <div class="panel-head tight"><h2>Per network, last 30 days</h2></div>
@@ -311,37 +312,47 @@ public enum DashboardGenerator {
     /// `monthCaption` names the second table's period: this month, or this
     /// cycle when a billing cycle starts on another day.
     private static func talkerTable(today: [TopTalker], month: [TopTalker], monthCaption: String) -> String {
-        func rows(_ talkers: [TopTalker]) -> String {
-            guard !talkers.isEmpty else {
-                return "<tr><td colspan=\"4\" class=\"empty\">Nothing recorded yet.</td></tr>"
-            }
-            let peak = talkers.map(\.totals.total).max() ?? 1
-            // The stylesheet cuts a long name short, so its title holds all of it.
-            return talkers.map { talker in
-                let share = peak == 0 ? 0 : Double(talker.totals.total) / Double(peak) * 100
-                return """
-                <tr>
-                  <td class="name" title="\(esc(talker.name))">\(esc(talker.name))</td>
-                  <td class="num">\(esc(Units.bytes(talker.totals.bytesIn)))</td>
-                  <td class="num quiet">\(esc(Units.bytes(talker.totals.bytesOut)))</td>
-                  <td class="share"><span style="width:\(String(format: "%.1f", share))%"></span></td>
-                </tr>
-                """
-            }.joined()
-        }
-        func table(_ caption: String, _ talkers: [TopTalker]) -> String {
-            """
-              <table><caption>\(esc(caption))</caption>
-                <thead><tr><th>Process</th><th class="num">Down</th><th class="num">Up</th><th></th></tr></thead>
-                <tbody>\(rows(talkers))</tbody>
-              </table>
-            """
-        }
-        return """
+        """
         <div class="tables">
-        \(table("Today", today))
-        \(table(monthCaption, month))
+        \(processTable(today, caption: "<caption>Today</caption>"))
+        \(processTable(month, caption: "<caption>\(esc(monthCaption))</caption>"))
         </div>
+        """
+    }
+
+    /// The one table of apps, under whatever caption it is given as markup.
+    private static func processTable(_ talkers: [TopTalker], caption: String = "") -> String {
+        let peak = talkers.map(\.totals.total).max() ?? 0
+        // The stylesheet cuts a long name short, so its title holds all of it.
+        let rows = talkers.map { talker in
+            let share = peak == 0 ? 0 : Double(talker.totals.total) / Double(peak) * 100
+            return """
+            <tr>
+              <td class="name" title="\(esc(talker.name))">\(esc(talker.name))</td>
+              <td class="num">\(esc(Units.bytes(talker.totals.bytesIn)))</td>
+              <td class="num quiet">\(esc(Units.bytes(talker.totals.bytesOut)))</td>
+              <td class="share"><span style="width:\(String(format: "%.1f", share))%"></span></td>
+            </tr>
+            """
+        }.joined()
+        let empty = "<tr><td colspan=\"4\" class=\"empty\">Nothing recorded yet.</td></tr>"
+        return """
+          <table>\(caption)
+            <thead><tr><th>Process</th><th class="num">Down</th><th class="num">Up</th><th></th></tr></thead>
+            <tbody>\(talkers.isEmpty ? empty : rows)</tbody>
+          </table>
+        """
+    }
+
+    /// Which apps the idle share above it went to. With per-app sampling off
+    /// and nothing recorded before, there is no list to give.
+    private static func awaySection(_ data: DashboardData) -> String {
+        guard data.perAppSampling || !data.topTalkersAway.isEmpty else { return "" }
+        return """
+        <div class="panel-head tight"><h2>While you were away</h2>
+          <p class="note">The apps that used the most while nobody was at the Mac, over the last 30 days. What an app moved while the Mac slept is counted when it wakes, so it may not show here.</p>
+        </div>
+        \(processTable(data.topTalkersAway))
         """
     }
 
