@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.5.0, not yet released
+
+A cap you cannot miss, the apps behind the idle share, a bug fix for the per-app figures, and a faster, smaller, tighter app. No figure changes: the CSV is byte for byte as before for the same database. The self-test runs 1,389 checks, up from 1,309.
 
 - With a monthly cap set, the menu bar figure turns amber from 80% of the cap, and red and bold once the cap is passed. The bar under the menu's cap line changes with it, and the item's tooltip says how much of the cap is used. The colour is about the month or billing cycle, whatever period the figure shows. With no cap set, nothing changes.
 - The dashboard lists the five apps that used the most while nobody was at the Mac, over the last 30 days, under Idle against active. It works from what Bytemeter already recorded, so it covers the time before this version too. What an app moves while the Mac sleeps is read after it wakes, so it may not show there. The CSV is unchanged.
@@ -13,6 +15,7 @@
 - The app is smaller: `install.sh` strips the binary's local symbols, which takes it from 1.27 to about 0.9 MB.
 - Each line in the log starts with the date and time, and a discarded `nettop` sample says why: it ran past 10 seconds, or it ended with an error.
 - The README's processor figure counts the `nettop` runs Bytemeter starts, which it left out, and `Scripts/measure_idle.sh` prints them.
+- The README's picture of Top talkers and its tour clip show the new list, from the synthetic month.
 
 ## 1.4.1, 21 November 2026
 
