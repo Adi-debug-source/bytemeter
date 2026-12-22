@@ -335,7 +335,7 @@ After each release:
 
 ## Screenshots and clips
 
-The README's pictures and clips are made from a synthetic month, never from a real database, so they show nobody's usage or app list. They are reproducible: the generator is deterministic for a given `--now`, and the dashboard renders as at `--as-of`. The stills come out byte for byte the same.
+The README's pictures and clips are made from a synthetic month, never from a real database, so they show nobody's usage or app list. They are reproducible: the generator is deterministic for a given `--now`, and the dashboard renders as at `--as-of`. On one version of macOS the stills come out byte for byte the same; another can draw the letters' edges a little differently, so replace only the pictures whose content changed.
 
 | File in `docs/screenshots/` | Made by |
 |---|---|
@@ -352,7 +352,7 @@ swift Scripts/snapshot.swift /tmp/bytemeter-demo/dashboard.html /tmp/bytemeter-d
 sips -c 2069 2360 --cropOffset 32 220   /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-today.png
 sips -c 920 2360  --cropOffset 2103 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-thirty-days.png
 sips -c 896 2336  --cropOffset 3025 232 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-heatmap.png
-sips -c 1189 2360 --cropOffset 3921 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-apps.png
+sips -c 1781 2360 --cropOffset 3921 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-apps.png
 swift Scripts/snapshot.swift --strip docs/screenshots/dashboard-*.png
 sips -s format png -Z 256 --matchTo '/System/Library/ColorSync/Profiles/sRGB Profile.icc' Resources/AppIcon.icns --out docs/icon.png
 swift Scripts/snapshot.swift --strip docs/icon.png

@@ -88,7 +88,7 @@ Below the headline it has seven sections, and an eighth once a second month begi
 </tr>
 <tr>
 <td colspan="2" valign="top">
-<img src="docs/screenshots/dashboard-apps.png" alt="Top talkers today and this month, idle against active, and the split per interface" width="100%">
+<img src="docs/screenshots/dashboard-apps.png" alt="Top talkers today and this month, idle against active, the apps that used data while nobody was at the Mac, and the split per interface" width="100%">
 <br><b>Top talkers, idle against active, and each interface</b>, so a phone sharing its connection over a cable is told apart from the Wi-Fi. Under the idle share, the apps that used data while you were away. With the Wi-Fi network name switched on, traffic is split by network too.
 </td>
 </tr>
