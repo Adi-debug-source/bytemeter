@@ -326,6 +326,9 @@ private func statementsTheEngineRuns() -> [(function: String, sql: String)] {
     run("minuteRows") { expect(aggregator.minuteRows(range).count, 120, "the plan fixture has a row for every minute") }
     run("earliestMinute") { expect(aggregator.earliestMinute(), start, "the plan fixture's earliest minute is found") }
     run("topTalkers") { expect(aggregator.topTalkers(range, limit: 5).count, 2, "the plan fixture has two apps") }
+    run("topTalkers away") {
+        expect(aggregator.topTalkers(range, limit: 5, whileAway: true).count, 2, "the plan fixture has two apps in its idle minutes")
+    }
     run("idleSplit") { check(aggregator.idleSplit(range).idle.bytesIn > 0, "the plan fixture has idle minutes") }
     run("byInterface") { expect(aggregator.byInterface(range).count, 2, "the plan fixture has two interfaces") }
     run("bySSID") { expect(aggregator.bySSID(range).count, 3, "the plan fixture has three networks") }
@@ -359,7 +362,7 @@ private func rangeTable(_ sql: String) -> String? {
 /// a query in Aggregation.swift or Maintenance.swift is checked as edited.
 /// The plans come from the engine's own SQLite, through `Database.query`.
 private func checkEngineRangeQueriesSearchTheKey(in databases: [(String, Database)]) {
-    let functions = ["totals", "minuteRows", "earliestMinute", "topTalkers", "idleSplit", "byInterface", "bySSID", "prune"]
+    let functions = ["totals", "minuteRows", "earliestMinute", "topTalkers", "topTalkers away", "idleSplit", "byInterface", "bySSID", "prune"]
     let seen = statementsTheEngineRuns()
     var statements: [(table: String, sql: String)] = []
     for (_, sql) in seen {

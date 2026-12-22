@@ -2,6 +2,15 @@ import Foundation
 
 // MARK: - The monthly cap, worded once
 
+/// How near the cap the month is, which is the colour of the menu bar figure
+/// and of the cap's bar in the menu: their own, amber, then red.
+public enum CapLevel: Equatable {
+    case under
+    /// From `CapProgress.nearPercent` up to the cap itself.
+    case near
+    case over
+}
+
 /// How the month or billing cycle so far stands against the cap, in the same
 /// words in the menu and on the dashboard.
 ///
@@ -16,6 +25,7 @@ public struct CapProgress: Equatable {
     /// Whole per cent, rounded down and not clamped, so 99.99% reads 99%
     /// until the cap is really reached.
     public let percent: Int
+    public let level: CapLevel
     /// How full the menu's bar is drawn, from 0 to 1: the percentage, so it
     /// rounds down the same way and is full only from the cap on. Rounded to
     /// the nearest, it was full at 95.9% beside "2.40 GB left".
@@ -26,6 +36,10 @@ public struct CapProgress: Equatable {
     /// "8.00 GB left, 16 days to go", "Cap reached" or "37.1 GB over the cap".
     public let remainingText: String
 
+    /// Where the warning begins: late enough to mean something, early enough
+    /// to leave a fifth of the allowance to act on.
+    public static let nearPercent = 80
+
     /// Said beside the cap wherever it appears.
     public static let basis = "Download and upload together, as a provider counts them"
 
@@ -33,6 +47,7 @@ public struct CapProgress: Equatable {
         fraction = cap == 0 ? 0 : Double(used) / Double(cap)
         percent = Self.wholePercent(used, of: cap)
         barFill = Double(min(100, percent)) / 100
+        level = percent < Self.nearPercent ? .under : used > cap ? .over : .near
 
         let tail: String
         if used < cap {

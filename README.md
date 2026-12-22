@@ -56,7 +56,7 @@ Both routes need macOS 13.5 or later and the Xcode Command Line Tools (`xcode-se
 - **One figure, always in view.** Today, the last 7 days, the last 30 days or all time, the same four as [Tokenmeter](https://github.com/Adi-debug-source/tokenmeter). Click its row in the menu, or right-click the figure to step through them. A live speed can sit beside it.
 - **Four totals, read in a glance.** Each row has one figure, its download, worked out from the same rows as the dashboard, so no two figures can disagree. This week, this month, upload, the averages and the rest are on the dashboard.
 - **Where the month is heading.** One line with a projection for the month's end, download and upload combined as a provider counts them.
-- **A monthly cap.** Set your allowance in GB and the day your billing cycle starts, and that line becomes what is used of the cap and how many days are left, over a bar.
+- **A monthly cap.** Set your allowance in GB and the day your billing cycle starts, and that line becomes what is used of the cap and how many days are left, over a bar. The menu bar figure turns amber at 80% of it, and red past it.
 - **Top Apps Today.** The apps that downloaded the most today, under plain names, sampled with `nettop`, one click deeper.
 
 The digits are monospaced, so the menu bar item does not jitter as the figure changes.
@@ -88,8 +88,8 @@ Below the headline it has seven sections, and an eighth once a second month begi
 </tr>
 <tr>
 <td colspan="2" valign="top">
-<img src="docs/screenshots/dashboard-apps.png" alt="Top talkers today and this month, idle against active, and the split per interface" width="100%">
-<br><b>Top talkers, idle against active, and each interface</b>, so a phone sharing its connection over a cable is told apart from the Wi-Fi. With the Wi-Fi network name switched on, traffic is split by network too.
+<img src="docs/screenshots/dashboard-apps.png" alt="Top talkers today and this month, idle against active, the apps that used data while nobody was at the Mac, and the split per interface" width="100%">
+<br><b>Top talkers, idle against active, and each interface</b>, so a phone sharing its connection over a cable is told apart from the Wi-Fi. Under the idle share, the apps that used data while you were away. With the Wi-Fi network name switched on, traffic is split by network too.
 </td>
 </tr>
 </table>
@@ -124,10 +124,10 @@ Reading your Wi-Fi network name is off by default, and while it is off Bytemeter
 Bytemeter is a small project with one claim: its figures match what the network interfaces carried. Most of the work is in keeping that claim true.
 
 - **It found a trap in the usual way of counting.** `getifaddrs`, which most examples use, returns 32-bit byte counters on macOS, so they wrap every 4.29 GB and quietly lose it. Bytemeter reads the 64-bit counters from the interface MIB through `sysctl` instead, and its figures match `netstat -ib` exactly.
-- **It is tested where it matters.** The self-test runs 1,309 checks on the counting rules: restarts, interface resets, counter wraps, sleep, a clock set backwards, clock changes in every time zone, database upgrades from every earlier version, and a failed write that must move nothing. CI runs it on every push, builds the app from a clean clone and checks that the dashboard page fetches nothing.
+- **It is tested where it matters.** The self-test runs 1,389 checks on the counting rules: restarts, interface resets, counter wraps, sleep, a clock set backwards, clock changes in every time zone, database upgrades from every earlier version, and a failed write that must move nothing. CI runs it on every push, builds the app from a clean clone and checks that the dashboard page fetches nothing.
 - **Every figure comes from one table.** Totals, averages, the projection and the charts are all worked out from the same minute rows when they are asked for, so no two figures on screen can disagree.
 - **It has no dependencies.** Swift, AppKit, SQLite and `nettop`, all of which ship with macOS. It builds with the Command Line Tools alone.
-- **Its cost is measured, not guessed.** Sitting in the menu bar it takes 0.05% to 0.07% of one processor core and about 12 MB of memory on the Mac it was developed on, or 0.7% with the live speed redrawing every second. `Scripts/measure_idle.sh` and `swift run -c release BytemeterSelfTest --measure` repeat the measurement.
+- **Its cost is measured, not guessed.** Over 41 hours on the Mac it was developed on, it took 67 seconds of processor time and the `nettop` runs behind the per-app figures took 108: together about 0.12% of one core. Its memory footprint is 11 to 13 MB. With the live speed redrawing every second, Bytemeter's own share is about 0.7%. `Scripts/measure_idle.sh` and `swift run -c release BytemeterSelfTest --measure` repeat the measurement.
 - **It says what it does not know.** Per-app figures are a guide, traffic across a sleep has its timing estimated and is drawn hatched, and every known gap is written down with its size in [How accurate it is](docs/accuracy.md).
 
 On the Mac it was developed on, the sum of every saved minute since the last reboot matched the kernel counter's own movement over the same period to 0 bytes in and 0 bytes out, checked repeatedly over several days, across two reinstalls and a database migration.
@@ -222,7 +222,7 @@ Building needs macOS 13.5 or later, the first release that runs Swift 5.9, and t
 
 ```bash
 swift build -c release                     # build
-swift run -c release BytemeterSelfTest     # run the self-test, 1,309 checks
+swift run -c release BytemeterSelfTest     # run the self-test, 1,389 checks
 ```
 
 The self-test is a plain executable rather than an XCTest target because XCTest is not part of the Command Line Tools, and this project does not assume full Xcode. Swift Testing does run under the Command Line Tools, but it needs Swift 6, which would raise the minimum macOS. CI runs the self-test on every push, builds the app bundle from a clean clone, builds the demo dashboard and checks it fetches nothing, and verifies the bundle's signature.

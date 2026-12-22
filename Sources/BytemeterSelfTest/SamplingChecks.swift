@@ -93,6 +93,14 @@ func checkProcessTallyDeltas() {
            "parse keeps every process row, names with dots or commas included, and skips the header and malformed lines")
     expect(flat(ProcessTally.parse("")), [:], "an empty run parses to nothing")
 
+    // nettop cuts a name at 15 bytes, here after the first byte of an é, as seen on macOS 27.
+    let cut = Data(",bytes_in,bytes_out,\nMail.40,9000,900,\n\u{E9}".utf8) + Data([0xC3])
+        + Data(".51,256,128,\nSafari.9,700,70,\n".utf8)
+    var accented = ProcessTally()
+    _ = accented.deltas(ProcessTally.parse(cut).mapValues { _ in (0, 0) })
+    expect(flat(accented.deltas(ProcessTally.parse(cut))), ["Mail": [9_000, 900], "\u{E9}": [256, 128], "Safari": [700, 70]],
+           "a name cut part way through a character costs no process its figures, and loses only that character")
+
     var tally = ProcessTally()
     expect(flat(tally.deltas(["Example Helper.512": (1_000, 200), "Mail.40": (9_000, 900)])), [:],
            "first sight of a process returns nothing")

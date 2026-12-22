@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.0, 22 December 2026
+
+A cap you cannot miss, the apps behind the idle share, a bug fix for the per-app figures, and a faster, smaller, tighter app. No figure changes: the CSV is byte for byte as before for the same database. The self-test runs 1,389 checks, up from 1,309.
+
+- With a monthly cap set, the menu bar figure turns amber from 80% of the cap, and red and bold once the cap is passed. The bar under the menu's cap line changes with it, and the item's tooltip says how much of the cap is used. The colour is about the month or billing cycle, whatever period the figure shows. With no cap set, nothing changes.
+- The dashboard lists the five apps that used the most while nobody was at the Mac, over the last 30 days, under Idle against active. It works from what Bytemeter already recorded, so it covers the time before this version too. What an app moves while the Mac sleeps is read after it wakes, so it may not show there. The CSV is unchanged.
+- An app with a long accented or Japanese name no longer blanks the per-app figures of every app. `nettop` cuts a name at 15 bytes, which can fall part way through a character, and Bytemeter then dropped the whole sample without a word, for as long as that app ran. Only the broken character is lost now. The interface totals were never affected.
+- The menu opens without adding up the whole history. Working out its figures took about 40 milliseconds on 90 days of minute rows and takes about half a millisecond: the hours that are over are added up once and kept, as they already were for the menu bar figure, and the peaks, yesterday and this week, which left the menu in 1.4.0, are no longer worked out for it. The self-test holds every figure in the menu to the total read whole, through every kind of write.
+- The self-test's checks run side by side, in about 4 seconds where they took 13. Every check is still there, and there are 1,389, up from 1,309.
+- Bytemeter's data folder is closed to every other account on the Mac in its own right. It relied on your Library folder being closed.
+- The app is signed with the hardened runtime, so another program can no longer load its code into Bytemeter and borrow its Location Services permission.
+- A `nettop` run that hangs is killed, where it was asked to end: one that ignored the request would have stopped per-app sampling until a restart.
+- The app is smaller: `install.sh` strips the binary's local symbols, which takes it from 1.27 to about 0.9 MB.
+- Each line in the log starts with the date and time, and a discarded `nettop` sample says why: it ran past 10 seconds, or it ended with an error.
+- The README's processor figure counts the `nettop` runs Bytemeter starts, which it left out, and `Scripts/measure_idle.sh` prints them.
+- The README's picture of Top talkers and its tour clip show the new list, from the synthetic month.
+
 ## 1.4.1, 21 November 2026
 
 A wording release. No figure changes, and the self-test runs the same 1,309 checks as 1.4.0.

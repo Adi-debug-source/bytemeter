@@ -26,6 +26,7 @@ enum DashboardCLI {
             print("No database yet at \(path). Let Bytemeter run for a minute first.")
             return 1
         }
+        if folderArgument == nil { Database.keepPrivate(folder: folder.path) }
         do {
             let db = try Database(path: path)
             let settings = Settings(db: db, write: { work in work() })

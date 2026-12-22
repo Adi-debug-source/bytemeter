@@ -25,15 +25,19 @@ public struct StatusTooltip {
     public init() {}
 
     /// The full tooltip. It has room for the upload figure and the start
-    /// date that the menu bar text deliberately leaves out.
-    public static func text(mode: StatusMode, totals: Totals, since: Date?,
+    /// date that the menu bar text deliberately leaves out. While the figure
+    /// is amber or red it says why, since the colour is about the month and
+    /// the figure may not be; VoiceOver, which sees no colour, reads this too.
+    public static func text(mode: StatusMode, totals: Totals, since: Date?, cap: CapProgress? = nil,
                             calendar: BytemeterCalendar = BytemeterCalendar()) -> String {
         var label = mode.label
         if mode == .allTime, let since {
             label += ", since " + calendar.dateLabel(since)
         }
+        let warning = cap.map { $0.level == .under ? "" : "Monthly cap: \($0.percent)% used. " } ?? ""
         return "Bytemeter: \(label). "
             + "Down \(Units.bytes(totals.bytesIn)), up \(Units.bytes(totals.bytesOut)). "
+            + warning
             + "Click for the menu. Right-click, two-finger click or Control-click to cycle "
             + "today, the last 7 days, the last 30 days and all time."
     }

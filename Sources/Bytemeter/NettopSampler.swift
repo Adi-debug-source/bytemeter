@@ -44,7 +44,7 @@ final class NettopSampler {
         tally.forget()
     }
 
-    private func runNettop() -> String? {
+    private func runNettop() -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
         process.arguments = Self.arguments
@@ -55,19 +55,21 @@ final class NettopSampler {
         process.standardInput = FileHandle.nullDevice
 
         do { try process.run() } catch {
-            logError("Bytemeter: could not run nettop: \(error)")
+            logEvent("Bytemeter: could not run nettop: \(error)")
             return nil
         }
 
         // A watchdog, so a wedged nettop can never stall sampling for good.
         // If it fires, the output is half a list, and a half list is worse than
         // none: the processes missing from it would look brand new next time.
-        // So a terminated run is discarded rather than parsed.
+        // So a stopped run is discarded rather than parsed. Killed, not asked
+        // to end: the read below waits for as long as nettop lives, so one
+        // that ignored the request would stop per-app sampling for good.
         let timedOut = LockedFlag(false)
         let watchdog = DispatchWorkItem {
             if process.isRunning {
                 timedOut.set(true)
-                process.terminate()
+                kill(process.processIdentifier, SIGKILL)
             }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
@@ -76,11 +78,15 @@ final class NettopSampler {
         process.waitUntilExit()
         watchdog.cancel()
 
-        guard !timedOut.get(), process.terminationStatus == 0 else {
-            logError("Bytemeter: nettop sample discarded, incomplete output.")
+        guard !timedOut.get() else {
+            logEvent("Bytemeter: nettop sample discarded: it had not finished after 10 seconds.")
             return nil
         }
-        return String(data: data, encoding: .utf8)
+        guard process.terminationStatus == 0 else {
+            logEvent("Bytemeter: nettop sample discarded: it ended with status \(process.terminationStatus).")
+            return nil
+        }
+        return data
     }
 }
 

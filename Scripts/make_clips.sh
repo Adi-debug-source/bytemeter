@@ -50,7 +50,7 @@ ffmpeg -v error -y -framerate 8 -i "$scratch/frames/%03d.png" -i "$scratch/palet
 "$scratch/snapshot" "$scratch/demo/dashboard.html" "$scratch/page.png" >/dev/null
 mkdir "$scratch/stops"
 stop=0
-for row in 0 1990 3000 3900 5090 6178; do
+for row in 0 1990 3000 3900 5390 6770; do
     ffmpeg -v error -y -i "$scratch/page.png" \
         -vf "crop=2360:1380:220:${row},scale=1000:-1:flags=lanczos" "$scratch/stops/$stop.png"
     stop=$((stop + 1))

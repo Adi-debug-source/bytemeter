@@ -47,6 +47,8 @@ public struct DashboardData {
 
     let topTalkersToday: [TopTalker]
     let topTalkersMonth: [TopTalker]
+    /// Over the last 30 days, as the idle split is, in idle minutes alone.
+    let topTalkersAway: [TopTalker]
     let idleTotals: Totals
     let activeTotals: Totals
     /// By kernel name, as the export has them.
@@ -109,6 +111,8 @@ public struct DashboardData {
 
         topTalkersToday = aggregator.topTalkers(cal.today(now), limit: 10)
         topTalkersMonth = aggregator.topTalkers(cal.thisCycle(now), limit: 10)
+
+        topTalkersAway = aggregator.topTalkers(cal.rollingDays(30, now: now), limit: 5, whileAway: true)
 
         let split = aggregator.idleSplit(cal.rollingDays(30, now: now))
         idleTotals = split.idle

@@ -63,7 +63,10 @@ jobs:
         run: |
           app="$RUNNER_TEMP/bundle/Bytemeter.app"
           codesign --verify --deep --strict "$app"
-          plutil -lint "$app/Contents/Info.plist" Scripts/Info.plist Scripts/bytemeter.plist
+          # The hardened runtime, and the one entitlement a network name needs under it.
+          codesign --display --verbose "$app" 2>&1 | grep -q 'flags=.*runtime'
+          codesign --display --entitlements - --xml "$app" 2>/dev/null | grep -q personal-information.location
+          plutil -lint "$app/Contents/Info.plist" Scripts/Info.plist Scripts/bytemeter.plist Scripts/Bytemeter.entitlements
           test -f "$app/Contents/Resources/AppIcon.icns"
           # The fonts are in the binary, so their licences must be in the bundle.
           for doc in OFL-Fraunces.txt OFL-InterTight.txt README.md; do

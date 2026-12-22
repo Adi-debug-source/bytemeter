@@ -39,6 +39,7 @@ for each product linked.
 | `Sources/BytemeterSelfTest` | the checks, one file per subject, with the shared helpers and fixtures in `Harness.swift` |
 | `VERSION` | the version and build number, and the only place either lives |
 | `Scripts/Info.plist` | template for the app's `Info.plist` |
+| `Scripts/Bytemeter.entitlements` | the one permission the app is signed with: Location Services, for the Wi-Fi network name |
 | `Scripts/bytemeter.plist` | template for the LaunchAgent that starts it at login |
 | `Resources/AppIcon.icns` | the icon, committed as a binary |
 | `Resources/Fonts/` | the dashboard's two fonts, their licences, and a README on where they came from |
@@ -69,6 +70,7 @@ Short on purpose: Data used, four period rows, one line about the month, Top App
 
 - **The period rows are standard menu items; every other row is a drawn view.** AppKit gives a view in a menu item no key events, so a drawn period row could not be chosen with Return; tested on macOS 27 on 21 November 2026, which is why they are standard items. Each period row's figure sits at a right tab stop (`MenuRows.period`). AppKit keeps its shortcut column to the right of a standard item's title, so the figures end about 30 points short of the ⌘D column, and the drawn rows end theirs on the same edge (`MenuRows.figureColumn`). The rows that only inform stay views because AppKit draws a disabled item grey whatever its title's colour.
 - **The periods are Today, Last 7 days, Last 30 days and All time**, Tokenmeter's four, for the rows and the right-click cycle alike. `StatusMode(saved:)` maps the week and month that 1.3.1 and earlier saved to the last 7 and 30 days.
+- **The cap's colours** are decided in the engine (`CapLevel`) and drawn in `MenuRows`, where `amber` and `red` each hold a light and a dark value that read at better than 5 to 1 on the menu bar. The colour is never the only sign: red is bold too, and the tooltip, which VoiceOver reads, gives the percentage.
 - **Plain process names** live in `ProcessNames`, in the engine. A name goes in only if it is true for every app behind the process: the WebKit networking process serves Mail too, so it is 'Web content (WebKit)', not Safari. Anything not listed keeps its own name.
 - **The menu is pinned by the self-test through `MenuModel`**, without opening a menu: four rows, one ticked, download only, the warning row only when it should be, the cap line in place of the projection, no submenu while sampling is off.
 
@@ -82,7 +84,7 @@ Scripts/measure_idle.sh
 ```
 
 1. `--measure` times the engine's repeated work on 90 days of minute rows: a reading, reading the interface counters, the menu bar figure in each of its four modes, a per-app write, the menu, the dashboard and opening the database. Each line is a median. It checks nothing and is no part of the gate.
-2. `Scripts/measure_idle.sh` starts the built app with a home folder of its own, holding a demo database, watches it for two minutes and prints its processor time and memory. A second Bytemeter item shows in the menu bar while it runs. It takes its own lock and counts into its own file, so the installed app and its data are left alone, and it removes what it made. `--mode` picks the menu bar figure, `--live-speed` switches the live speed on, and `--binary` points it at another build, which is how an older version is measured for comparison.
+2. `Scripts/measure_idle.sh` starts the built app with a home folder of its own, holding a demo database, watches it for two minutes and prints its processor time, that of the `nettop` runs it starts, and its memory. A second Bytemeter item shows in the menu bar while it runs. It takes its own lock and counts into its own file, so the installed app and its data are left alone, and it removes what it made. `--mode` picks the menu bar figure, `--live-speed` switches the live speed on, and `--binary` points it at another build, which is how an older version is measured for comparison.
 
 For the figures to be comparable, run both on a quiet Mac. The idle figures of each release are in the CHANGELOG.
 
@@ -333,7 +335,7 @@ After each release:
 
 ## Screenshots and clips
 
-The README's pictures and clips are made from a synthetic month, never from a real database, so they show nobody's usage or app list. They are reproducible: the generator is deterministic for a given `--now`, and the dashboard renders as at `--as-of`. The stills come out byte for byte the same.
+The README's pictures and clips are made from a synthetic month, never from a real database, so they show nobody's usage or app list. They are reproducible: the generator is deterministic for a given `--now`, and the dashboard renders as at `--as-of`. On one version of macOS the stills come out byte for byte the same; another can draw the letters' edges a little differently, so replace only the pictures whose content changed.
 
 | File in `docs/screenshots/` | Made by |
 |---|---|
@@ -350,7 +352,7 @@ swift Scripts/snapshot.swift /tmp/bytemeter-demo/dashboard.html /tmp/bytemeter-d
 sips -c 2069 2360 --cropOffset 32 220   /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-today.png
 sips -c 920 2360  --cropOffset 2103 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-thirty-days.png
 sips -c 896 2336  --cropOffset 3025 232 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-heatmap.png
-sips -c 1189 2360 --cropOffset 3921 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-apps.png
+sips -c 1781 2360 --cropOffset 3921 220 /tmp/bytemeter-demo/page.png --out docs/screenshots/dashboard-apps.png
 swift Scripts/snapshot.swift --strip docs/screenshots/dashboard-*.png
 sips -s format png -Z 256 --matchTo '/System/Library/ColorSync/Profiles/sRGB Profile.icc' Resources/AppIcon.icns --out docs/icon.png
 swift Scripts/snapshot.swift --strip docs/icon.png

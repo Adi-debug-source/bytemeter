@@ -1,9 +1,8 @@
 import Foundation
 
-/// The headline figures, worked out in one place for everything that shows
-/// them: the menu, the dashboard, and the menu bar figure, which is one of
-/// them. The menu and the dashboard each used to run the same queries for
-/// themselves, so only care kept the two in step.
+/// The headline figures, worked out in one place and always read whole: what
+/// the dashboard shows, and what the self-test holds the menu and the menu bar
+/// figure to, since those two use running totals (`figure`).
 ///
 /// Like every figure, they are read from `samples` when asked, as of `now`.
 public struct Headlines {
@@ -33,7 +32,7 @@ public struct Headlines {
     /// The dashboard, which shows today's hours and reads the last five
     /// weeks of minute rows anyway, passes both in: `hourlyToday` is
     /// `hourly(day: now, now: now)`, and the peak day reads its rows from
-    /// `fetched`. The menu passes neither, and each is worked out here.
+    /// `fetched`. Without them, each is worked out here.
     public init(aggregator: Aggregator, now: Date, hourlyToday: [Totals]? = nil, from fetched: FetchedMinutes? = nil) {
         let cal = aggregator.cal
         today = aggregator.totals(cal.today(now))
@@ -73,5 +72,15 @@ public struct Headlines {
             guard let range = aggregator.allTimeRange(now: now) else { return (Totals(), nil) }
             return (aggregator.runningTotals(range, now: now), BytemeterCalendar.date(fromMinute: range.start))
         }
+    }
+
+    /// How the month or cycle stands against a cap of `limit` bytes, or nil
+    /// with no cap. The menu bar asks with its figure, after every reading,
+    /// so this is a running total too. It counts the month whatever period
+    /// the figure shows.
+    public static func cap(_ limit: UInt64, aggregator: Aggregator, now: Date) -> CapProgress? {
+        guard limit > 0 else { return nil }
+        let used = aggregator.runningTotals(aggregator.cal.thisCycle(now), now: now)
+        return CapProgress(used: used.total, cap: limit, now: now, cal: aggregator.cal)
     }
 }

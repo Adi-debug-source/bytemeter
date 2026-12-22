@@ -31,6 +31,7 @@ func runDashboardChecks() {
     checkStandInNetworkNamesReadAsUnknown()
     checkProjectionTileReadsAsASentence(fortyDays)
     checkFiguresKeepTheirUnits(["few days": fewDays, "40 days": fortyDays])
+    checkAwayListOnThePage(fewDays)
     checkPortsAreNamedOnThePage(unnamed: fewDays)
 }
 
@@ -52,8 +53,8 @@ private struct BuiltPage {
     let csv: String
 
     init(_ db: Database, now: String, cal: BytemeterCalendar = london, capBytes: UInt64 = 0, ssidCapture: Bool = false,
-         interfaceNames: [String: String] = [:]) {
-        let options = DashboardData.Options(ssidCapture: ssidCapture, perAppSampling: true,
+         perAppSampling: Bool = true, interfaceNames: [String: String] = [:]) {
+        let options = DashboardData.Options(ssidCapture: ssidCapture, perAppSampling: perAppSampling,
                                             capEnabled: capBytes > 0, capBytes: capBytes,
                                             interfaceNames: interfaceNames)
         data = DashboardData(aggregator: Aggregator(db: db, cal: cal), options: options, now: cal.parseLocal(now)!)
@@ -123,6 +124,35 @@ private func panel(_ page: String, heading: String) -> String {
     guard let start = page.range(of: "<h2>\(heading)</h2>"),
           let end = page.range(of: "</section>", range: start.upperBound..<page.endIndex) else { return "" }
     return String(page[start.lowerBound..<end.upperBound])
+}
+
+// MARK: - While you were away
+
+private func checkAwayListOnThePage(_ fewDays: BuiltPage) {
+    /// The list alone: from its heading to the next one in the same panel.
+    func away(_ built: BuiltPage) -> String {
+        built.html.components(separatedBy: "<h2>While you were away</h2>").dropFirst().first?
+            .components(separatedBy: "<h2>").first ?? ""
+    }
+    check(away(fewDays).contains("Nothing recorded yet."), "apps seen only with someone at the Mac leave the list empty")
+
+    let db = fewDaysDatabase()
+    let night = londonMinute("2026-10-07T03:00")
+    db.addBuckets([BucketDelta(minute: night, iface: "en0", bytesIn: 900_000_000, bytesOut: 1)], ssid: ssidPlaceholder, idle: true)
+    db.addProcBuckets(minute: night, deltas: ["<i>sly</i>": (800_000_000, 2_000_000), "a": (5, 0), "b": (4, 0), "c": (3, 0),
+                                              "d": (2, 0), "e": (1, 0)])
+    let page = BuiltPage(db, now: fixtureMoment)
+    let list = away(page)
+    check(list.contains("title=\"&lt;i&gt;sly&lt;/i&gt;\"") && list.contains("800\u{00A0}MB") && list.contains("2.0\u{00A0}MB"),
+          "an app that worked through the night is listed with both its figures, its name escaped")
+    expect(list.components(separatedBy: "<td class=\"name\"").count - 1, 5, "five apps at most")
+    check(!list.contains("bold"), "and none from the minutes someone was there")
+    check(panel(page.html, heading: "Idle against active").contains("<h2>While you were away</h2>"), "in the panel of the idle split")
+
+    let off = BuiltPage(fewDaysDatabase(), now: fixtureMoment, perAppSampling: false)
+    check(!off.html.contains("While you were away"), "with sampling off and nothing recorded, there is no list")
+    check(BuiltPage(db, now: fixtureMoment, perAppSampling: false).html.contains("While you were away"),
+          "but what was recorded before it was switched off still shows")
 }
 
 // MARK: - The page fetches nothing

@@ -52,6 +52,32 @@ func checkTopTalkersRankByTotal() {
     expect(talkers.count, 2, "both processes are listed")
 }
 
+// MARK: - Apps while away are ranked over idle minutes alone
+
+func checkTopTalkersWhileAway() {
+    let db = makeDatabase()
+    func minute(_ minute: Int64, _ iface: String, idle: Bool) {
+        db.addBuckets([BucketDelta(minute: minute, iface: iface, bytesIn: 1_000, bytesOut: 100)], ssid: ssidPlaceholder, idle: idle)
+    }
+    minute(10, "en0", idle: true)
+    minute(11, "en0", idle: false)
+    minute(12, "en0", idle: true)
+    minute(12, "en1", idle: false)     // someone was there by the time the second interface was read
+    minute(13, "en0", idle: true)
+    minute(30, "en0", idle: true)      // after the range
+    for at in Int64(10)...14 {         // 14 has per-app rows and no interface row, so nobody knows
+        db.addProcBuckets(minute: at, deltas: ["Backup": (100, 1), "Safari": (at == 11 ? 90_000 : 10, 0)])
+    }
+    db.addProcBuckets(minute: 30, deltas: ["Later": (9_000, 0)])
+    let aggregator = Aggregator(db: db, cal: london)
+    let range = MinuteRange(start: 0, end: 20)
+    func flat(_ talkers: [TopTalker]) -> [String] { talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" } }
+    expect(flat(aggregator.topTalkers(range, limit: 5, whileAway: true)), ["Backup 200 2", "Safari 20 0"],
+           "only wholly idle minutes in the range count, so the app busiest with someone there comes second")
+    expect(flat(aggregator.topTalkers(range, limit: 1, whileAway: true)), ["Backup 200 2"], "and no more are listed than asked for")
+    expect(flat(aggregator.topTalkers(range, limit: 5)), ["Safari 90040 0", "Backup 500 5"], "while Top talkers still counts every minute")
+}
+
 // MARK: - Menu bar mode cycling
 
 func checkStatusModesCycle() {
@@ -508,7 +534,7 @@ func checkAsOfAMomentMatchesThatMoment() {
                                                           perAppSampling: false))
     expect(live.first, .header(MenuModel.title, trailing: "↓ 2.1 MB/s"),
            "live speed puts the download rate at the right of the header, not in a row of its own")
-    check(live.last.map { if case .insight(_, .some, _) = $0 { return true } else { return false } } == true,
+    check(live.last.map { if case .insight(_, .some, _, _) = $0 { return true } else { return false } } == true,
           "with a cap set, the cap's line, with its bar, is the insight")
 }
 
@@ -591,7 +617,7 @@ func checkMenuIsFourPeriodsInDownload() {
             case let .header(text, trailing): return text + (trailing ?? "")
             case let .warning(text, toolTip): return text + (toolTip ?? "")
             case let .period(_, label, down, _, toolTip): return label + down + (toolTip ?? "")
-            case let .insight(text, _, _): return text
+            case let .insight(text, _, _, _): return text
             case .separator: return ""
             }
         }.joined()
@@ -658,18 +684,23 @@ func checkMenuBarFigureIsARunningTotal() {
     let aggregator = Aggregator(db: db, cal: london)
     var now = london.parseLocal("2026-10-08T12:20")!
 
-    /// Every mode's running figure against the headline read whole. One
-    /// sum is kept at a time, so all time is asked first, while its sum from
-    /// the step before is still the one kept, and again last, to leave it
-    /// kept for the step after.
+    /// Every mode's running figure, and every figure in the menu, against the
+    /// headline read whole. The sums kept in one step are still there in the
+    /// next, so a step that should have ended one and did not shows here.
     func agrees(_ step: String) {
         let headlines = Headlines(aggregator: aggregator, now: now)
-        for mode in [StatusMode.allTime] + StatusMode.allCases {
+        for mode in StatusMode.allCases {
             let running = Headlines.figure(for: mode, aggregator: aggregator, now: now)
             let whole = headlines.figure(for: mode)
             check(running.totals == whole.totals && running.since == whole.since,
                   "\(step): the menu bar's \(mode.label) is the headline read whole")
         }
+        let menu = MenuSnapshot(aggregator: aggregator, now: now)
+        expect([menu.today, menu.last7, menu.last30, menu.thisMonth, menu.allTime.totals, menu.allTime.perDay],
+               [headlines.today, headlines.last7, headlines.last30, headlines.thisMonth, headlines.allTime.totals,
+                headlines.allTime.perDay], "\(step): the menu's totals are the headlines read whole")
+        check(menu.projection == headlines.projection && menu.allTime.since == headlines.allTime.since
+              && menu.allTime.days == headlines.allTime.days, "\(step): and so are its projection and start date")
     }
     /// All time alone, and how many times its kept sum has been read from the table.
     func allTime(_ step: String, reads expected: Int) {
@@ -692,28 +723,38 @@ func checkMenuBarFigureIsARunningTotal() {
     expect(Headlines.figure(for: .allTime, aggregator: aggregator, now: now).totals.bytesIn, 13_051_000_000,
            "in the next hour: and it holds every byte so far")
 
-    // Waking fills in the minutes of the sleep, which are in hours already summed.
+    // Waking fills in the minutes of the sleep, which are in hours already
+    // summed: in every stretch but today's, whose sum stands.
+    agrees("before a sleep is filled in")
+    let summed = db.settledSumsRead
     addTraffic(db, at: "2026-10-07T03:00", 800_000, 80_000)
-    allTime("after a sleep is filled in", reads: 2)
+    allTime("after a sleep is filled in", reads: summed + 1)
+    agrees("after a sleep is filled in")
+    expect(db.settledSumsRead, summed + 4, "only the four sums holding the sleep were read again, not today's")
 
     // A row changed without `writeBuckets`, three ways, each of which SQLite reports.
     let past = londonMinute("2026-10-06T14:00")
     try? db.run("UPDATE samples SET bytes_in=bytes_in+5 WHERE minute=?;", [.int(past)])
-    allTime("after an update", reads: 3)
+    allTime("after an update", reads: db.settledSumsRead + 1)
+    agrees("after an update")
     try? db.run("""
         INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?)
         ON CONFLICT(minute,iface,ssid) DO UPDATE SET bytes_in=bytes_in+excluded.bytes_in;
         """, [.int(past), .text("en0"), .text(ssidPlaceholder), .int(11), .int(0)])
-    allTime("after an insert that lands on a row", reads: 4)
+    allTime("after an insert that lands on a row", reads: db.settledSumsRead + 1)
+    agrees("after an insert that lands on a row")
     try? db.run("INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?);",
                 [.int(past + 1), .text("en1"), .text(ssidPlaceholder), .int(13), .int(1)])
-    allTime("after a new row", reads: 5)
+    allTime("after a new row", reads: db.settledSumsRead + 1)
+    agrees("after a new row")
     try? db.run("DELETE FROM samples WHERE minute=?;", [.int(past + 1)])
-    allTime("after a delete", reads: 6)
+    allTime("after a delete", reads: db.settledSumsRead + 1)
+    agrees("after a delete")
 
     // Free-form SQL, which can empty a table without a row being reported.
     try? db.exec("DELETE FROM samples WHERE minute=\(londonMinute("2026-10-07T03:00"));")
-    allTime("after exec", reads: 7)
+    allTime("after exec", reads: db.settledSumsRead + 1)
+    agrees("after exec")
 
     // A past bucket in a transaction that rolls back changes nothing.
     struct Stop: Error {}
@@ -957,8 +998,49 @@ func checkCapSaysWhatIsLeftOrOver() {
     expect(insight(capEnabled: false, capBytes: cap), projection, "with the cap off, the menu shows the projection")
     expect(insight(capEnabled: true, capBytes: 0), projection, "and with no figure set, too")
     expect(insight(capEnabled: true, capBytes: cap),
-           .insight("52.0 of 60.0 GB, 2 days left", bar: 0.86, toolTip: CapProgress.basis),
+           .insight("52.0 of 60.0 GB, 2 days left", bar: 0.86, level: .near, toolTip: CapProgress.basis),
            "with a cap set, its line and bar replace the projection, counting 52 GB down and up, not the 50 GB down")
+}
+
+// MARK: - The menu bar figure's colour is how near the cap is
+
+func checkCapLevelWarnsFromEightyPercent() {
+    let gb: UInt64 = 1_000_000_000
+    let now = london.parseLocal("2026-09-29T21:30")!
+    func level(_ used: UInt64, of cap: UInt64) -> CapLevel { CapProgress(used: used, cap: cap, now: now, cal: london).level }
+    expect([0, 27 * gb, 48 * gb - 1].map { level($0, of: 60 * gb) }, [.under, .under, .under],
+           "up to the last byte under 80% of the cap nothing warns")
+    expect([48 * gb, 60 * gb - 1, 60 * gb].map { level($0, of: 60 * gb) }, [.near, .near, .near],
+           "from 80% up to the cap itself the figure is amber")
+    expect([60 * gb + 1, 90 * gb, .max].map { level($0, of: 60 * gb) }, [.over, .over, .over],
+           "one byte past the cap it is red")
+    expect(level(gb, of: 0), .under, "a cap of nothing never warns")
+
+    // As the menu bar asks: 70 GB down and 10 GB up this month, 50 GB in August, 1 GB of it today.
+    let db = makeDatabase()
+    addTraffic(db, at: "2026-08-20T09:00", 50 * gb, 0)
+    addTraffic(db, at: "2026-09-10T09:00", 69 * gb, 10 * gb)
+    addTraffic(db, at: "2026-09-29T09:00", gb, 0)
+    let aggregator = Aggregator(db: db, cal: london)
+    func cap(_ limit: UInt64) -> CapProgress? { Headlines.cap(limit, aggregator: aggregator, now: now) }
+    check(cap(0) == nil, "with no cap there is nothing to warn of")
+    expect(cap(101 * gb)?.level, .under, "the month's 80 GB down and up is 79% of 101 GB")
+    expect(cap(100 * gb), CapProgress(used: 80 * gb, cap: 100 * gb, now: now, cal: london),
+           "and 80% of 100 GB, download and upload together, last month left out")
+    expect(cap(100 * gb)?.level, .near, "so the figure is amber, though today is 1 GB")
+    addTraffic(db, at: "2026-09-29T21:30", 20 * gb, 1)
+    expect(cap(100 * gb)?.level, .over, "the reading that passes the cap turns it red")
+    let cycle = Aggregator(db: db, cal: BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15))
+    expect(Headlines.cap(100 * gb, aggregator: cycle, now: now)?.percent, 21, "a billing cycle counts from its own start")
+
+    // The tooltip and VoiceOver say what the colour means, and only then.
+    func tip(_ limit: UInt64) -> String {
+        StatusTooltip.text(mode: .today, totals: Totals(bytesIn: gb), since: nil, cap: cap(limit), calendar: london)
+    }
+    check(tip(100 * gb).hasPrefix("Bytemeter: Today. Down 1.00 GB, up 0 B. Monthly cap: 100% used. Click for the menu."),
+          "past the cap the tooltip says so, got: \(tip(100 * gb))")
+    check(tip(120 * gb).contains("Monthly cap: 83% used. "), "near it, the percentage")
+    expect(tip(1_000 * gb), tip(0), "and far from it, nothing")
 }
 
 // MARK: - The menu says when counting has only just started
