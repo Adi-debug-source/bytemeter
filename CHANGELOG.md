@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0, not yet released
+## 1.5.0, 22 December 2026
 
 A cap you cannot miss, the apps behind the idle share, a bug fix for the per-app figures, and a faster, smaller, tighter app. No figure changes: the CSV is byte for byte as before for the same database. The self-test runs 1,389 checks, up from 1,309.
 
