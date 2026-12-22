@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1, 22 December 2026
+
+One fix, for a Wi-Fi network with an unlucky name. The self-test runs the same 1,389 checks as 1.5.0, eight of them corrected.
+
+- A Wi-Fi network called Loading... is recorded and shown under its name. Since 1.2.0 Bytemeter took that text for something macOS gives while it has no name, and counted the network as Unknown network. Minutes recorded under the name before 1.2.0 show again; those counted as Unknown network since stay so, because the name was not kept. No total changes.
+
 ## 1.5.0, 22 December 2026
 
 A cap you cannot miss, the apps behind the idle share, a bug fix for the per-app figures, and a faster, smaller, tighter app. No figure changes: the CSV is byte for byte as before for the same database. The self-test runs 1,389 checks, up from 1,309.
