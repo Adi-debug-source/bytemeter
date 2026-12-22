@@ -28,7 +28,7 @@ func runDashboardChecks() {
     checkMutedTextMeetsAA(fewDays)
     checkEmptyChartsDrawNoScale(fewDays)
     checkEventsReadInPlainWordsOnThePage(fewDays)
-    checkStandInNetworkNamesReadAsUnknown()
+    checkNetworkNamesAreShownAsGiven()
     checkProjectionTileReadsAsASentence(fortyDays)
     checkFiguresKeepTheirUnits(["few days": fewDays, "40 days": fortyDays])
     checkAwayListOnThePage(fewDays)
@@ -510,11 +510,11 @@ private func checkEventsReadInPlainWordsOnThePage(_ built: BuiltPage) {
           "the night's sleep is labelled Asleep, beside a plain sentence")
 }
 
-// MARK: - A stand-in for a network name is no network
+// MARK: - A network is shown under the name macOS gave
 
-private func checkStandInNetworkNamesReadAsUnknown() {
-    // Minutes stored under a stand-in, as an earlier build recorded them,
-    // beside minutes with no name and a made-up network.
+private func checkNetworkNamesAreShownAsGiven() {
+    // Found on 22 December 2026: a network really called Loading... was taken
+    // for a stand-in and counted as Unknown network.
     let db = makeDatabase()
     let minute = londonMinute("2026-10-07T09:00")
     for (offset, ssid, bytesIn) in [(0, "Harbour Cafe", 900_000_000), (1, "Loading...", 300_000_000),
@@ -524,12 +524,12 @@ private func checkStandInNetworkNamesReadAsUnknown() {
     }
     let built = BuiltPage(db, now: fixtureMoment, ssidCapture: true)
     let section = panel(built.html, heading: "Per network, last 30 days")
-    check(!built.html.contains("Loading"), "a stand-in name never reaches the page")
+    check(section.contains("<dt>Loading...</dt>"), "a network called Loading... is listed under its name")
     expect(section.components(separatedBy: NetworkNames.unknown).count - 1, 2,
            "Unknown network is listed once, and named once in the note above the list")
     let rows = built.csvRows.filter { $0.first == "network_30d" }.map { Array($0.prefix(3)) }
-    expect(rows, [["network_30d", "Harbour Cafe", "900000000"], ["network_30d", NetworkNames.unknown, "500000000"]],
-           "and the export has one Unknown network row, carrying the stand-in's traffic too")
+    expect(rows, [["network_30d", "Harbour Cafe", "900000000"], ["network_30d", "Loading...", "300000000"],
+                  ["network_30d", NetworkNames.unknown, "200000000"]], "and in the export, apart from Unknown network")
 }
 
 // MARK: - The projection tile reads as a sentence, early or not

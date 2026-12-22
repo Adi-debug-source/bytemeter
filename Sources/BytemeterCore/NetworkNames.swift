@@ -29,18 +29,12 @@ public enum NetworkNames {
     /// with Wi-Fi switched off.
     public static let unknown = "Unknown network"
 
-    /// Stand-ins macOS has been seen to give in place of a network's name,
-    /// such as "Loading...". They name no network, so a minute that reads
-    /// one is recorded as `unknown`, and one recorded before this rule
-    /// existed is shown as `unknown` too.
-    static let standIns: Set<String> = ["Loading...", "Loading\u{2026}"]
-
     /// What to record for the name macOS gave: the name exactly as given, or
-    /// `unknown` when there was none, it was blank, or it was a stand-in.
+    /// `unknown` when there was none or it was blank. Never judged by what it
+    /// says: people call their networks anything, "Loading..." included.
     public static func recordedName(_ given: String?) -> String {
         guard let given else { return unknown }
-        let trimmed = given.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || standIns.contains(trimmed) ? unknown : given
+        return given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? unknown : given
     }
 
     /// How a stored name is shown on the dashboard and in the export.
@@ -50,8 +44,8 @@ public enum NetworkNames {
 
     /// The traffic per network as the dashboard and the export list it: each
     /// stored name as `displayName` shows it, with names that show alike
-    /// added together, the most first. Without this, minutes stored under a
-    /// stand-in would be a second "Unknown network" line.
+    /// added together, the most first, so a network that happens to be called
+    /// "Not recorded" is not a second line of that name.
     public static func displayed(_ stored: [(String, Totals)]) -> [(String, Totals)] {
         var merged: [(String, Totals)] = []
         for (name, totals) in stored {
