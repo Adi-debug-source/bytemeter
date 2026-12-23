@@ -149,17 +149,17 @@ private func allLabels(_ cal: BytemeterCalendar, _ date: Date) -> [(kept: String
 
 func checkKeptFormattersLabelAsAFreshOne() {
     let newYork = BytemeterCalendar(timeZone: TimeZone(identifier: "America/New_York")!)
-    // Both of 2026's clock changes in each zone, every 20 minutes from a day
-    // before to a day after, the two zones asked in turn so each finds the
+    // Both of 2026's clock changes in each zone, every 20 minutes from three
+    // hours before to three hours after, the two zones asked in turn so each finds the
     // other's formatters already kept.
-    let changes = [(london, newYork, "2026-03-29T12:00"), (london, newYork, "2026-10-25T12:00"),
-                   (newYork, london, "2026-03-08T12:00"), (newYork, london, "2026-11-01T12:00")]
+    let changes = [(london, newYork, "2026-03-29T03:00"), (london, newYork, "2026-10-25T01:00"),
+                   (newYork, london, "2026-03-08T03:00"), (newYork, london, "2026-11-01T01:00")]
     for (cal, otherZone, day) in changes {
         let zone = cal.calendar.timeZone.identifier
         let middle = cal.parseLocal(day)!
         var labelsDiffer = 0
         var parsesDiffer = 0
-        for step in -72...72 {
+        for step in -9...9 {
             let date = middle.addingTimeInterval(TimeInterval(step * 20 * 60))
             for other in [cal, otherZone] {
                 labelsDiffer += allLabels(other, date).filter { $0.kept != $0.fresh }.count

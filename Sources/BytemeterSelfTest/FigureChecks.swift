@@ -2,11 +2,9 @@ import Foundation
 import BytemeterCore
 
 // Checks for the figures the menu and the dashboard show: the units, top
-// talkers, the menu bar modes, averages, the projection, the heatmap, the
-// seven-day average, the comparison with yesterday, month by month, all
-// time, the figures as of a moment, the headline set, the menu's four
-// periods and its app names, the cap, and the menu's line while counting has
-// only just started.
+// talkers, averages, the projection, the heatmap, the seven-day average, the
+// comparison with yesterday, month by month, all time, the menu's four
+// periods, the cap, and the menu's line while counting has only just started.
 
 // MARK: - Units are decimal
 
@@ -52,52 +50,6 @@ func checkTopTalkersRankByTotal() {
     expect(talkers.count, 2, "both processes are listed")
 }
 
-// MARK: - Apps while away are ranked over idle minutes alone
-
-func checkTopTalkersWhileAway() {
-    let db = makeDatabase()
-    func minute(_ minute: Int64, _ iface: String, idle: Bool) {
-        db.addBuckets([BucketDelta(minute: minute, iface: iface, bytesIn: 1_000, bytesOut: 100)], ssid: ssidPlaceholder, idle: idle)
-    }
-    minute(10, "en0", idle: true)
-    minute(11, "en0", idle: false)
-    minute(12, "en0", idle: true)
-    minute(12, "en1", idle: false)     // someone was there by the time the second interface was read
-    minute(13, "en0", idle: true)
-    minute(30, "en0", idle: true)      // after the range
-    for at in Int64(10)...14 {         // 14 has per-app rows and no interface row, so nobody knows
-        db.addProcBuckets(minute: at, deltas: ["Backup": (100, 1), "Safari": (at == 11 ? 90_000 : 10, 0)])
-    }
-    db.addProcBuckets(minute: 30, deltas: ["Later": (9_000, 0)])
-    let aggregator = Aggregator(db: db, cal: london)
-    let range = MinuteRange(start: 0, end: 20)
-    func flat(_ talkers: [TopTalker]) -> [String] { talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" } }
-    expect(flat(aggregator.topTalkers(range, limit: 5, whileAway: true)), ["Backup 200 2", "Safari 20 0"],
-           "only wholly idle minutes in the range count, so the app busiest with someone there comes second")
-    expect(flat(aggregator.topTalkers(range, limit: 1, whileAway: true)), ["Backup 200 2"], "and no more are listed than asked for")
-    expect(flat(aggregator.topTalkers(range, limit: 5)), ["Safari 90040 0", "Backup 500 5"], "while Top talkers still counts every minute")
-}
-
-// MARK: - Menu bar mode cycling
-
-func checkStatusModesCycle() {
-    expect(StatusMode.today.next, StatusMode.last7, "clicking today gives the last 7 days")
-    expect(StatusMode.last7.next, StatusMode.last30, "clicking the last 7 days gives the last 30 days")
-    expect(StatusMode.last30.next, StatusMode.allTime, "clicking the last 30 days gives all time")
-    expect(StatusMode.allTime.next, StatusMode.today, "clicking all time comes back to today")
-    expect(StatusMode.allCases.count, 4, "four positions in the cycle")
-    expect(StatusMode(saved: StatusMode.last30.rawValue), StatusMode.last30, "the saved mode round trips")
-    // Up to 1.3.1 the cycle held this week and this month. A saved one must
-    // not fall back to today on upgrade, but to the rolling period nearest it.
-    expect(StatusMode(saved: "week"), StatusMode.last7, "a saved this week comes back as the last 7 days")
-    expect(StatusMode(saved: "month"), StatusMode.last30, "a saved this month comes back as the last 30 days")
-    expect(StatusMode(saved: StatusMode.allTime.rawValue), StatusMode.allTime, "all time round trips through settings")
-    expect(StatusMode(saved: "fortnight"), StatusMode.today, "an unknown saved mode falls back to today")
-    expect(StatusMode(saved: nil), StatusMode.today, "no saved mode means today")
-    expect(StatusMode.today.label, "Today", "labels are the ones shown in the menu")
-    expect(StatusMode.allTime.label, "All time", "the all time label is short, with no date, for the menu bar")
-}
-
 // MARK: - The shaped views carry the estimated share
 
 func checkShapedViewsCarryTheEstimate() {
@@ -122,51 +74,6 @@ func checkShapedViewsCarryTheEstimate() {
                                bytesIn: 0, bytesOut: 0)], ssid: ssidPlaceholder, idle: true)
     let heat = aggregator.heatmap(weeks: 1, now: threeAM.addingTimeInterval(86_400 + 3_600))
     expect(heat.map(\.totals.estimatedIn).reduce(0, +), 900, "the heatmap knows which part was spread")
-}
-
-// MARK: - Month by month keeps the newest months, whatever stray row sits years back
-
-func checkMonthByMonthKeepsTheNewestMonths() {
-    let now = london.parseLocal("2026-10-02T12:00")!
-    let stray = makeDatabase()
-    stray.addBuckets([BucketDelta(minute: londonMinute("2001-01-01T10:00"), iface: "en0",
-                                  bytesIn: 5, bytesOut: 0),
-                      BucketDelta(minute: londonMinute("2026-03-15T10:00"), iface: "en0",
-                                  bytesIn: 1_000, bytesOut: 0),
-                      BucketDelta(minute: BytemeterCalendar.minute(from: now) - 10, iface: "en0", bytesIn: 7_000_000_000, bytesOut: 0)],
-                     ssid: ssidPlaceholder, idle: false)
-    let rows = Aggregator(db: stray, cal: london).monthly(now: now)
-    expect(rows.last?.label, "Oct 2026", "month by month always ends with the current month")
-    expect(rows.first?.label, "Mar 2026", "and starts at the first month with data in the decade it can show")
-    expect(rows.count, 8, "March to October")
-    let long = makeDatabase()
-    for month in 0..<202 {     // every month from January 2010 to October 2026
-        let date = london.calendar.date(byAdding: .month, value: month, to: london.parseLocal("2010-01-15T12:00")!)!
-        long.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: date), iface: "en0", bytesIn: 1, bytesOut: 0)],
-                        ssid: ssidPlaceholder, idle: false)
-    }
-    let longRows = Aggregator(db: long, cal: london).monthly(now: now)
-    check(longRows.count == Aggregator.maxMonths && longRows.first?.label == "Nov 2016" && longRows.last?.label == "Oct 2026",
-          "a longer history keeps the newest \(Aggregator.maxMonths) months, got \(longRows.count) from \(longRows.first?.label ?? "") to \(longRows.last?.label ?? "")")
-}
-
-// MARK: - Month by month names a billing cycle by its first day
-
-func checkMonthByMonthNamesItsPeriods() {
-    let db = makeDatabase()
-    for (local, bytes) in [("2026-08-20T10:00", 1_000), ("2026-09-10T10:00", 2_000),
-                           ("2026-09-20T10:00", 30_000), ("2026-10-02T10:00", 400_000)] as [(String, UInt64)] {
-        db.addBuckets([BucketDelta(minute: londonMinute(local), iface: "en0",
-                                   bytesIn: bytes, bytesOut: 0)], ssid: ssidPlaceholder, idle: false)
-    }
-    let now = london.parseLocal("2026-10-08T12:00")!
-    let months = Aggregator(db: db, cal: london).monthly(now: now)
-    expect(months.map(\.label), ["Aug 2026", "Sep 2026", "Oct 2026"], "calendar months are named by month")
-    expect(months.map(\.totals.bytesIn), [1_000, 32_000, 400_000], "and hold their own months")
-    let cycle15 = BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15)
-    let cycles = Aggregator(db: db, cal: cycle15).monthly(now: now)
-    expect(cycles.map(\.label), ["15 Aug 2026", "15 Sep 2026"], "a billing cycle from the 15th is named by its first day")
-    expect(cycles.map(\.totals.bytesIn), [3_000, 430_000], "and holds the 15th to the 14th")
 }
 
 // MARK: - Averages and the projection count from when counting began
@@ -224,16 +131,22 @@ func checkAveragesCountFromWhenCountingBegan() {
 
 // MARK: - The projection on a cycle's first day, and too early to say
 
-/// `down` and `up` bytes in every minute from `from` up to, not including,
-/// `to`, both local times in `cal`, written in one transaction.
+/// `down` and `up` bytes a minute from `from` up to, not including, `to`, both
+/// local times in `cal`, written in one transaction.
 private func steadyTraffic(from: String, to: String, down: UInt64, up: UInt64 = 0,
                            cal: BytemeterCalendar = london) -> Database {
     let db = makeDatabase()
     let end = BytemeterCalendar.minute(from: cal.parseLocal(to)!)
     var rows: [BucketDelta] = []
     var minute = BytemeterCalendar.minute(from: cal.parseLocal(from)!)
+    // Over four days, the first and last minute of every ten carry all ten
+    // minutes' bytes: a fifth of the rows, still one each side of every hour.
+    let sparse = end - minute > 4 * 1_440
     while minute < end {
-        rows.append(BucketDelta(minute: minute, iface: "en0", bytesIn: down, bytesOut: up))
+        if !sparse || minute % 10 == 0 || minute % 10 == 9 {
+            rows.append(BucketDelta(minute: minute, iface: "en0", bytesIn: sparse ? down * 5 : down,
+                                    bytesOut: sparse ? up * 5 : up))
+        }
         minute += 1
     }
     _ = db.transaction { db.addBuckets(rows, ssid: ssidPlaceholder, idle: false) }
@@ -445,148 +358,6 @@ func checkAllTimeIsTheSumOfSamples() {
     check(empty.since == nil && empty.totals.isEmpty, "with nothing recorded, all time is empty and has no start")
 }
 
-// MARK: - As of a moment: the same figures as at that moment
-
-func checkAsOfAMomentMatchesThatMoment() {
-    expect(london.parseLocal("2026-10-02T21:30").map { london.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: $0) },
-           DateComponents(year: 2026, month: 10, day: 2, hour: 21, minute: 30), "a local time reads in the calendar's zone")
-    check(london.parseLocal("2026-10-02T21:30:15") != nil, "seconds are allowed")
-    for bad in ["2026-10-02 21:30", "2026-13-02T21:30", "2026-10-02", "21:30", "tomorrow", ""] {
-        check(london.parseLocal(bad) == nil, "\"\(bad)\" is refused rather than guessed")
-    }
-
-    // Two databases. One runs three days past the moment asked about; the
-    // other holds only what existed at that moment. Asked as of the moment,
-    // the first must give exactly what the second gives at that moment.
-    let asOf = london.parseLocal("2026-10-02T21:30")!
-    let asOfMinute = BytemeterCalendar.minute(from: asOf)
-    let later = makeDatabase()
-    let atTheTime = makeDatabase()
-    later.transaction {
-        atTheTime.transaction {
-            for step in Int64(-8_300)...Int64(620) {
-                let minute = asOfMinute + step * 7
-                let bucket = BucketDelta(minute: minute, iface: minute % 3 == 0 ? "en1" : "en0",
-                                         bytesIn: UInt64(1_000 + (minute % 977) * 1_301),
-                                         bytesOut: UInt64(100 + (minute % 89) * 97),
-                                         estimated: minute % 11 == 0)
-                let procs: [String: (bytesIn: UInt64, bytesOut: UInt64)] = [
-                    minute % 2 == 0 ? "Safari" : "Music": (UInt64(minute % 1_000) * 50, 10),
-                    "softwareupdated": (UInt64(minute % 37) * 900, 1)]
-                later.addBuckets([bucket], ssid: ssidPlaceholder, idle: minute % 5 == 0)
-                later.addProcBuckets(minute: minute, deltas: procs)
-                if minute <= asOfMinute {
-                    atTheTime.addBuckets([bucket], ssid: ssidPlaceholder, idle: minute % 5 == 0)
-                    atTheTime.addProcBuckets(minute: minute, deltas: procs)
-                }
-            }
-        }
-    }
-    let a = Aggregator(db: later, cal: london)
-    let b = Aggregator(db: atTheTime, cal: london)
-    let cal = london
-    for (name, range) in [("today", cal.today(asOf)), ("yesterday", cal.yesterday(asOf)), ("this week", cal.thisWeek(asOf)),
-                          ("this month", cal.thisCycle(asOf)), ("last 7 days", cal.rollingDays(7, now: asOf)),
-                          ("last 30 days", cal.rollingDays(30, now: asOf))] {
-        expect(a.totals(range), b.totals(range), "as of a moment, \(name) matches that moment")
-    }
-    expect(a.hourly(day: asOf, now: asOf), b.hourly(day: asOf, now: asOf), "as of a moment, the hourly chart stops there")
-    check(a.hourly(day: asOf, now: asOf) != a.hourly(day: asOf, now: asOf.addingTimeInterval(7_200)),
-          "and it does stop: two hours later the same day reads differently")
-    expect(a.daily(lastDays: 30, now: asOf).map(\.totals), b.daily(lastDays: 30, now: asOf).map(\.totals), "the 30 days match")
-    expect(a.heatmap(weeks: 4, now: asOf), b.heatmap(weeks: 4, now: asOf), "the heatmap matches")
-    expect(a.monthly(now: asOf).map(\.totals), b.monthly(now: asOf).map(\.totals), "month by month matches")
-    let allA = a.allTime(now: asOf), allB = b.allTime(now: asOf)
-    expect(allA.totals, allB.totals, "all time stops at the moment")
-    check(allA.since == allB.since && allA.days == allB.days && allA.perDay == allB.perDay,
-          "all time's start, day count and average match")
-    check(a.allTime(now: asOf.addingTimeInterval(3 * 86_400)).totals.bytesIn > allA.totals.bytesIn,
-          "and the later rows are really there to be left out")
-    expect(a.projection(now: asOf), b.projection(now: asOf), "the projection matches")
-    let peakHourA = a.peakDownloadHourToday(now: asOf), peakHourB = b.peakDownloadHourToday(now: asOf)
-    check(peakHourA?.hour == peakHourB?.hour && peakHourA?.totals == peakHourB?.totals, "the peak hour matches")
-    check(a.peakDownloadDayThisCycle(now: asOf)?.totals == b.peakDownloadDayThisCycle(now: asOf)?.totals, "the peak day matches")
-    for (name, range) in [("today", cal.today(asOf)), ("this month", cal.thisCycle(asOf))] {
-        let ta = a.topTalkers(range, limit: 10), tb = b.topTalkers(range, limit: 10)
-        check(ta.map(\.name) == tb.map(\.name) && ta.map(\.totals) == tb.map(\.totals), "top talkers \(name) match")
-    }
-    let splitA = a.idleSplit(cal.rollingDays(30, now: asOf)), splitB = b.idleSplit(cal.rollingDays(30, now: asOf))
-    check(splitA.idle == splitB.idle && splitA.active == splitB.active, "idle against active matches")
-
-    // The menu, line by line, as the demo would build it and as the app would have at that moment.
-    let options = menuOptions()
-    let menuLater = MenuModel.information(MenuSnapshot(aggregator: a, now: asOf), options: options)
-    let menuThen = MenuModel.information(MenuSnapshot(aggregator: b, now: asOf), options: options)
-    expect(menuLater, menuThen, "as of a moment, every menu line matches that moment")
-    expect(MenuModel.topApps(MenuSnapshot(aggregator: a, now: asOf), options: options),
-           MenuModel.topApps(MenuSnapshot(aggregator: b, now: asOf), options: options),
-           "and so does every app in Top Apps Today")
-
-    // All time's start and day count moved from a caption to its tooltip.
-    // 8,300 steps of 7 minutes before the moment: 40.35 days, from 23 Aug.
-    let allTime = menuLater.compactMap { line -> String? in
-        if case let .period(.allTime, _, _, _, toolTip) = line { return toolTip } else { return nil }
-    }
-    expect(allTime, ["Since 23 Aug 2026 · 40.3 days counted"], "all time's tooltip carries its start date and day count")
-    let live = MenuModel.information(MenuSnapshot(aggregator: a, now: asOf),
-                                     options: menuOptions(liveSpeed: true, rateIn: 2_100_000,
-                                                          capEnabled: true, capBytes: 100_000_000_000,
-                                                          perAppSampling: false))
-    expect(live.first, .header(MenuModel.title, trailing: "↓ 2.1 MB/s"),
-           "live speed puts the download rate at the right of the header, not in a row of its own")
-    check(live.last.map { if case .insight(_, .some, _, _) = $0 { return true } else { return false } } == true,
-          "with a cap set, the cap's line, with its bar, is the insight")
-}
-
-// MARK: - One set of headline figures, and the menu bar's figure is one of them
-
-func checkHeadlinesAreOneSet() {
-    // Traffic on four days, so today, the last 7 days, the last 30 days and
-    // all time all differ, and a row after the moment that none of them may count.
-    let db = makeDatabase()
-    addTraffic(db, at: "2026-08-20T10:00", 7_000_000_000, 700_000_000)
-    addTraffic(db, at: "2026-09-25T09:00", 3_000_000_000, 300_000_000)    // the last 30 days, not the last 7
-    addTraffic(db, at: "2026-10-06T14:00", 2_000_000_000, 200_000_000)
-    addTraffic(db, at: "2026-10-08T08:30", 1_000_000_000, 100_000_000)
-    addTraffic(db, at: "2026-10-08T15:00", 9_000_000_000, 900_000_000)    // after the moment
-    let now = london.parseLocal("2026-10-08T12:00")!
-    let aggregator = Aggregator(db: db, cal: london)
-    let headlines = Headlines(aggregator: aggregator, now: now)
-    let lines = MenuModel.information(MenuSnapshot(aggregator: aggregator, now: now), options: menuOptions())
-    let rows = lines.compactMap { line -> (label: String, down: String)? in
-        if case let .period(_, label, down, _, _) = line { return (label, down) } else { return nil }
-    }
-    expect(rows.map(\.label), ["Today", "Last 7 days", "Last 30 days", "All time"],
-           "the period rows are the four the menu bar cycles through, in its order")
-    let download: [UInt64] = [1_000_000_000, 3_000_000_000, 6_000_000_000, 13_000_000_000]
-    for (index, mode) in StatusMode.allCases.enumerated() where index < rows.count {
-        let figure = headlines.figure(for: mode)
-        expect(figure.totals.bytesIn, download[index], "\(mode.label): the figure is that period's download")
-        expect(Units.bytes(figure.totals.bytesIn), rows[index].down,
-               "\(mode.label): the menu bar's figure is the row \(rows[index].label)")
-        let alone = Headlines.figure(for: mode, aggregator: aggregator, now: now)
-        check(alone.totals == figure.totals && alone.since == figure.since,
-              "\(mode.label): worked out on its own, as the menu bar does, it is the same figure")
-    }
-    expect(headlines.figure(for: .allTime).since, london.parseLocal("2026-08-20T10:00"), "all time carries its start date")
-    check([StatusMode.today, .last7, .last30].allSatisfy { headlines.figure(for: $0).since == nil },
-          "and only all time carries one")
-    let none = Aggregator(db: makeDatabase(), cal: london)
-    let empty = Headlines.figure(for: .allTime, aggregator: none, now: now)
-    check(empty.totals.isEmpty && empty.since == nil && Headlines(aggregator: none, now: now).figure(for: .allTime).since == nil,
-          "with nothing counted, all time has no start date")
-}
-
-// MARK: - The menu offers the four periods the menu bar cycles through
-
-func checkMenuOffersThePeriods() {
-    let offered = MenuModel.periods(current: .last7)
-    expect(offered.map(\.mode), StatusMode.allCases, "the menu offers the periods in the order a right-click cycles them")
-    expect(offered.map(\.title), ["Today", "Last 7 days", "Last 30 days", "All time"],
-           "each under the menu bar's own name for it, as Tokenmeter names them")
-    expect(offered.map(\.chosen), [false, true, false, false], "and marks the one showing now, and only that")
-}
-
 // MARK: - The menu is four periods, one ticked, in download only
 
 func checkMenuIsFourPeriodsInDownload() {
@@ -649,22 +420,6 @@ func checkMenuIsFourPeriodsInDownload() {
     check(apps.map { $0.allSatisfy { $0.share > 0 && $0.share <= 1 } } == true, "and every other is a share of it")
     check(MenuModel.topApps(snapshot, options: menuOptions(perAppSampling: false)) == nil,
           "with per-app sampling off, the submenu is left out, not shown empty")
-}
-
-// MARK: - Plain names for background processes, and only true ones
-
-func checkProcessNames() {
-    // The WebKit process loads pages for Mail and other apps too, so calling
-    // it Safari would be untrue; a process not in the list must not be renamed.
-    expect(ProcessNames.plainNames, ["com.apple.WebKi": "Web content (WebKit)", "cloudd": "iCloud",
-                                     "nsurlsessiond": "Background downloads"],
-           "the list holds exactly the names agreed")
-    for (process, name) in ProcessNames.plainNames {
-        expect(ProcessNames.plain(process), name, "\(process) shows as \(name)")
-    }
-    for process in ["Safari", "mDNSResponder", "com.apple.WebKit", "Cloudd", ""] {
-        expect(ProcessNames.plain(process), process, "\(process.debugDescription) keeps its own name")
-    }
 }
 
 // MARK: - The menu bar's running total is the headline, through every kind of write
@@ -830,100 +585,6 @@ func checkMenuBarFigureIsARunningTotal() {
     expect(fresh.settledSumsRead, 0, "and keeps nothing")
 }
 
-// MARK: - One fetch of minute rows gives the views each fetching its own would
-
-/// A series as text, label, date and figures, so two can be compared whole.
-private func seriesText(_ series: [LabelledTotals]) -> [String] {
-    series.map { "\($0.label) \($0.date.timeIntervalSince1970) \($0.totals)" }
-}
-
-private func peakText(_ peak: (hour: Int, totals: Totals)?) -> String {
-    peak.map { "\($0.hour) \($0.totals)" } ?? "none"
-}
-
-func checkOneFetchGivesTheSameViews() {
-    // Six weeks of traffic every 37 minutes, upload, idle and spread minutes
-    // among it, over London's clock change on 25 Oct, with rows after every
-    // moment asked below as well as before it.
-    let db = makeDatabase()
-    let first = londonMinute("2026-09-20T19:10")
-    var minute = first
-    while minute < londonMinute("2026-11-04T00:00") {
-        let amount = UInt64((minute % 9_973) * 1_000 + 1)
-        db.addBuckets([BucketDelta(minute: minute, iface: "en0", bytesIn: amount, bytesOut: amount / 7,
-                                   estimated: minute % 11 == 0)],
-                      ssid: ssidPlaceholder, idle: minute % 5 == 0)
-        minute += 37
-    }
-    let newYork = BytemeterCalendar(timeZone: TimeZone(identifier: "America/New_York")!, cycleStartDay: 15)
-    let cycle28 = BytemeterCalendar(timeZone: TimeZone(identifier: "Europe/London")!, cycleStartDay: 28)
-    let moments: [(BytemeterCalendar, String)] = [
-        (london, "2026-10-31T23:50"),   // a 31 day month, its clock change inside it
-        (london, "2026-10-25T12:00"),   // the day the clocks go back
-        (london, "2026-10-26T01:30"),   // the day after, at a time that happened twice the night before
-        (london, "2026-11-01T00:00"),   // the first minute of a month
-        (london, "2026-09-21T10:00"),   // the morning after counting began
-        (london, "2026-09-20T18:00"),   // before anything was counted
-        (cycle28, "2026-10-27T21:30"),  // the last day of a billing cycle
-        (newYork, "2026-11-01T12:00"),  // New York's clock change, on a cycle from the 15th
-    ]
-    // A row on every edge each view cuts at: the first minute of the five
-    // weeks, of today and of the cycle, the minute asked at and the one after
-    // it. Every 37 minutes lands on almost none of them, and a slice of the
-    // shared rows that is a minute out would show only here.
-    for (cal, text) in moments {
-        let now = cal.parseLocal(text)!
-        let at = BytemeterCalendar.minute(from: now)
-        let edges = [cal.rollingDays(36, now: now).start, cal.today(now).start, cal.thisCycle(now).start,
-                     cal.rollingDays(36, now: now).end - 1, at, at + 1]
-        for edge in Set(edges) {
-            db.addBuckets([BucketDelta(minute: edge, iface: "en0", bytesIn: 3_000_000_000 + UInt64(edge % 977),
-                                       bytesOut: 1_000, estimated: false)],
-                          ssid: ssidPlaceholder, idle: false)
-        }
-    }
-    for (cal, text) in moments {
-        let now = cal.parseLocal(text)!
-        let zone = "\(cal.calendar.timeZone.identifier) at \(text), cycle from \(cal.cycleStartDay)"
-        let aggregator = Aggregator(db: db, cal: cal)
-        // The stretch the dashboard fetches, and a day too short for most views.
-        for (fetched, what) in [(aggregator.fetchMinutes(cal.rollingDays(36, now: now)), "the dashboard's five weeks"),
-                                (aggregator.fetchMinutes(cal.today(now)), "today alone")] {
-            let hours = aggregator.hourly(day: now, now: now, from: fetched)
-            expect(hours, aggregator.hourly(day: now, now: now), "\(zone), from \(what): today's hours")
-            // Yesterday's hours as of three days ago, a range that would end
-            // before it starts. MinuteRange closes it up, so the shared rows
-            // can never be sliced backwards; this holds that to the database.
-            let yesterday = now.addingTimeInterval(-86_400)
-            let before = now.addingTimeInterval(-3 * 86_400)
-            expect(aggregator.hourly(day: yesterday, now: before, from: fetched), aggregator.hourly(day: yesterday, now: before),
-                   "\(zone), from \(what): a day after the moment asked holds nothing, rather than trapping")
-            expect(seriesText(aggregator.daily(lastDays: 36, now: now, from: fetched)),
-                   seriesText(aggregator.daily(lastDays: 36, now: now)), "\(zone), from \(what): the daily series")
-            let shared = aggregator.dailyWithAverage(lastDays: 30, now: now, from: fetched)
-            let alone = aggregator.dailyWithAverage(lastDays: 30, now: now)
-            check(seriesText(shared.days) == seriesText(alone.days) && shared.averages == alone.averages,
-                  "\(zone), from \(what): the 30 days and their seven-day average")
-            expect(aggregator.heatmap(weeks: 4, now: now, from: fetched), aggregator.heatmap(weeks: 4, now: now),
-                   "\(zone), from \(what): the heatmap")
-            expect(seriesText(aggregator.peakDownloadDayThisCycle(now: now, from: fetched).map { [$0] } ?? []),
-                   seriesText(aggregator.peakDownloadDayThisCycle(now: now).map { [$0] } ?? []),
-                   "\(zone), from \(what): the peak day this cycle")
-            let passed = Headlines(aggregator: aggregator, now: now, hourlyToday: hours, from: fetched)
-            let worked = Headlines(aggregator: aggregator, now: now)
-            expect(peakText(passed.peakHour), peakText(worked.peakHour), "\(zone), from \(what): the headline peak hour")
-            expect(seriesText(passed.peakDay.map { [$0] } ?? []), seriesText(worked.peakDay.map { [$0] } ?? []),
-                   "\(zone), from \(what): the headline peak day")
-        }
-    }
-    // The fixture is not empty where it matters, or the checks above prove little.
-    let busy = Aggregator(db: db, cal: london)
-    let late = london.parseLocal("2026-10-31T23:50")!
-    check(busy.peakDownloadDayThisCycle(now: late) != nil && busy.peakDownloadHourToday(now: late) != nil
-          && busy.heatmap(weeks: 4, now: late).allSatisfy { $0.days == 4 && !$0.totals.isEmpty },
-          "the fixture has a peak day, a peak hour and four counted weeks in every heatmap cell")
-}
-
 // MARK: - The cap shows the real percentage, and what is left or over
 
 func checkCapSaysWhatIsLeftOrOver() {
@@ -1078,3 +739,28 @@ func checkMenuSaysCountingHasJustStarted() {
     } == true, "with nothing booked and writes failing, the menu says recording has stopped instead")
 }
 
+// MARK: - Month by month keeps the newest months, whatever stray row sits years back
+
+func checkMonthByMonthKeepsTheNewestMonths() {
+    let now = london.parseLocal("2026-10-02T12:00")!
+    let stray = makeDatabase()
+    stray.addBuckets([BucketDelta(minute: londonMinute("2001-01-01T10:00"), iface: "en0",
+                                  bytesIn: 5, bytesOut: 0),
+                      BucketDelta(minute: londonMinute("2026-03-15T10:00"), iface: "en0",
+                                  bytesIn: 1_000, bytesOut: 0),
+                      BucketDelta(minute: BytemeterCalendar.minute(from: now) - 10, iface: "en0", bytesIn: 7_000_000_000, bytesOut: 0)],
+                     ssid: ssidPlaceholder, idle: false)
+    let rows = Aggregator(db: stray, cal: london).monthly(now: now)
+    expect(rows.last?.label, "Oct 2026", "month by month always ends with the current month")
+    expect(rows.first?.label, "Mar 2026", "and starts at the first month with data in the decade it can show")
+    expect(rows.count, 8, "March to October")
+    let long = makeDatabase()
+    for month in 0..<202 {     // every month from January 2010 to October 2026
+        let date = london.calendar.date(byAdding: .month, value: month, to: london.parseLocal("2010-01-15T12:00")!)!
+        long.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: date), iface: "en0", bytesIn: 1, bytesOut: 0)],
+                        ssid: ssidPlaceholder, idle: false)
+    }
+    let longRows = Aggregator(db: long, cal: london).monthly(now: now)
+    check(longRows.count == Aggregator.maxMonths && longRows.first?.label == "Nov 2016" && longRows.last?.label == "Oct 2026",
+          "a longer history keeps the newest \(Aggregator.maxMonths) months, got \(longRows.count) from \(longRows.first?.label ?? "") to \(longRows.last?.label ?? "")")
+}

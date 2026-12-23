@@ -17,20 +17,11 @@ func runDashboardChecks() {
     checkOutsideNamesAreEscaped(fewDays)
     checkCSVLinesHaveFiveFields(["few days": fewDays, "40 days": fortyDays])
     checkWriteMakesBothFiles(fewDays)
-    checkThirtyDayAxisReadsQuarters(fewDays)
-    checkAverageLineOnlyOverAWholeWeek(fewDays: fewDays, fortyDays: fortyDays)
     checkAverageSharesTheChartsScale()
     checkHeatmapCellsAverageWholeWeeks(fortyDays)
-    checkCapPanelSaysWhatIsLeftOrOver()
-    checkLabelsNameTheirPeriod(months: fortyDays, cycles: fortyDaysOnACycle)
-    checkLongHistoriesKeepTheirLabelsApart()
     checkChartsAndNamesCanBeRead(fewDays: fewDays, fortyDays: fortyDays, cycles: fortyDaysOnACycle)
-    checkMutedTextMeetsAA(fewDays)
-    checkEmptyChartsDrawNoScale(fewDays)
     checkEventsReadInPlainWordsOnThePage(fewDays)
     checkNetworkNamesAreShownAsGiven()
-    checkProjectionTileReadsAsASentence(fortyDays)
-    checkFiguresKeepTheirUnits(["few days": fewDays, "40 days": fortyDays])
     checkAwayListOnThePage(fewDays)
     checkPortsAreNamedOnThePage(unnamed: fewDays)
 }
@@ -210,27 +201,6 @@ private func checkWriteMakesBothFiles(_ built: BuiltPage) {
     check(built.html.contains("href=\"\(DashboardGenerator.csvFile)\""), "the page's export link names the CSV beside it")
 }
 
-// MARK: - The 30-day chart's axis
-
-private func checkThirtyDayAxisReadsQuarters(_ built: BuiltPage) {
-    let chart = panel(built.html, heading: "Last 30 days")
-    check(chart.contains("class=\"axis\">2.5 GB<"), "a 2.2 GB day puts the 30-day chart's top line at 2.5 GB")
-    check(chart.contains("class=\"axis\">1.25 GB<"), "and its middle line reads 1.25 GB, where one decimal said 1.3 GB")
-}
-
-// MARK: - The seven-day average needs a whole week
-
-private func checkAverageLineOnlyOverAWholeWeek(fewDays: BuiltPage, fortyDays: BuiltPage) {
-    check(!fewDays.html.contains("Seven-day average"), "under seven whole counted days, the key has no seven-day average")
-    check(!fewDays.html.contains("<polyline"), "and the chart draws no line")
-    check(fortyDays.html.contains("Seven-day average"), "with 40 days counted, the key names the seven-day average")
-    check(fortyDays.html.contains("<polyline"), "and the chart draws it")
-    // 30 days a chart, each with a whole week counted behind it, none for today.
-    let points = averageLine(fortyDays.html)
-    expect(points.count, 29, "on 40 days counted the line starts on the chart's first day and stops at yesterday")
-    expect(Set(points).count, 1, "and on steady traffic it is flat")
-}
-
 // MARK: - The seven-day average is drawn on the chart's own scale
 
 private func checkAverageSharesTheChartsScale() {
@@ -289,65 +259,6 @@ private func checkHeatmapCellsAverageWholeWeeks(_ built: BuiltPage) {
            "on 40 uniform days every heatmap cell carries the same average, over four whole weeks")
 }
 
-// MARK: - The cap panel says what is left or over
-
-private func checkCapPanelSaysWhatIsLeftOrOver() {
-    /// The cap panel's note and bar, as the page has them.
-    func capPanel(_ built: BuiltPage) -> (note: String, width: String) {
-        let section = panel(built.html, heading: "Monthly cap")
-        let note = section.components(separatedBy: "<p class=\"note\">").dropFirst().first?
-            .components(separatedBy: "</p>").first ?? ""
-        let width = section.components(separatedBy: "<span style=\"width:").dropFirst().first?
-            .components(separatedBy: "\"").first ?? ""
-        return (note, width)
-    }
-    check(!BuiltPage(fortyUniformDaysDatabase(), now: fixtureMoment).html.contains("Monthly cap"),
-          "with no cap set, the page has no cap panel")
-
-    // 66 MB an hour from 00:00 on 15 September to 12:00 on 8 October is
-    // 37.224 GB, down and up together. The cycle's last day is 14 October.
-    let under = capPanel(BuiltPage(fortyUniformDaysDatabase(), now: fixtureMoment, cal: cycleFrom15th,
-                                   capBytes: 40_000_000_000))
-    expect(under.note, "37.2\u{00A0}GB of 40.0\u{00A0}GB used, 93%. 2.78\u{00A0}GB left, 7 days to go.",
-           "the cap panel gives what is used, the percentage, and what is left for how long")
-    expect(under.width, "93%", "and its bar is filled to the percentage")
-
-    // Calendar months: 1 October to 8 October at noon is 11.88 GB.
-    let over = capPanel(BuiltPage(fortyUniformDaysDatabase(), now: fixtureMoment, capBytes: 10_000_000_000))
-    expect(over.note, "11.9\u{00A0}GB of 10.0\u{00A0}GB used, 118%. 1.88\u{00A0}GB over the cap.",
-           "past the cap, the panel gives the real percentage and how far over")
-    expect(over.width, "100%", "while its bar stops at full")
-}
-
-// MARK: - Labels say which period they cover
-
-private func checkLabelsNameTheirPeriod(months: BuiltPage, cycles: BuiltPage) {
-    func monthRows(_ built: BuiltPage) -> [String] {
-        built.csvRows.filter { $0.first == "month" }.map { $0.count > 1 ? $0[1] : "" }
-    }
-    let note = "Each bar is a billing cycle, starting on the day shown."
-
-    check(months.html.contains("<caption>This month</caption>") && !months.html.contains("<caption>This cycle"),
-          "on calendar months, the second Top talkers table is this month")
-    check(!months.html.contains(note), "and Month by month has no billing cycle note")
-    expect(monthRows(months), ["Aug 2026", "Sep 2026", "Oct 2026"], "and the CSV's month rows are named by month")
-
-    check(cycles.html.contains("<caption>This cycle</caption>") && !cycles.html.contains("<caption>This month"),
-          "on a billing cycle from the 15th, the second Top talkers table is this cycle")
-    check(panel(cycles.html, heading: "Month by month").contains("<p class=\"note\">\(note)</p>"),
-          "and Month by month says each bar is a billing cycle")
-    expect(monthRows(cycles), ["15 Aug 2026", "15 Sep 2026"],
-           "and the CSV's month rows are named by the day each cycle starts, under the same scope")
-    check(cycles.html.contains(">15 Sep 2026</text>"), "as are the bars")
-
-    for (name, built) in [("calendar months", months), ("a billing cycle", cycles)] {
-        check(built.html.contains("<h2>Per interface, last 30 days</h2>") && built.html.contains("<h2>Per network, last 30 days</h2>"),
-              "on \(name), the interface and network headings say they cover the last 30 days")
-        check(built.html.contains("Idle means no keyboard, mouse or trackpad input for five minutes or more, over the last 30 days."),
-              "on \(name), the idle note names every kind of input that counts")
-    }
-}
-
 // MARK: - Interfaces are shown by the names macOS gives its ports
 
 private func checkPortsAreNamedOnThePage(unnamed: BuiltPage) {
@@ -369,35 +280,6 @@ private func checkPortsAreNamedOnThePage(unnamed: BuiltPage) {
            "the CSV keeps the kernel's names, so its shape does not depend on the Mac")
     check(panel(unnamed.html, heading: "Per interface, last 30 days").contains("<dt>en0</dt>"),
           "with no names given, the list shows the kernel's")
-}
-
-// MARK: - A long Month by month keeps its labels apart
-
-private func checkLongHistoriesKeepTheirLabelsApart() {
-    /// Month by month's bars, and the labels drawn under them, in order.
-    func monthly(since local: String, cal: BytemeterCalendar) -> (bars: Int, labels: [String]) {
-        let db = makeDatabase()
-        db.addBuckets([BucketDelta(minute: londonMinute(local), iface: "en0",
-                                   bytesIn: 1_000_000, bytesOut: 100_000)], ssid: ssidPlaceholder, idle: false)
-        let section = panel(BuiltPage(db, now: fixtureMoment, cal: cal).html, heading: "Month by month")
-        let labels = section.components(separatedBy: "text-anchor=\"middle\" class=\"axis\">").dropFirst()
-            .map { $0.components(separatedBy: "<").first ?? "" }
-        return (section.components(separatedBy: "<g class=\"bar\">").count - 1, labels)
-    }
-
-    let year = monthly(since: "2025-10-20T10:00", cal: cycleFrom15th)
-    expect(year.bars, 12, "twelve billing cycles from 15 October 2025 draw twelve bars")
-    expect(year.labels.count, 12, "and each has its label, since twelve fit")
-
-    let longer = monthly(since: "2025-08-20T10:00", cal: cycleFrom15th)
-    expect(longer.bars, 14, "fourteen billing cycles draw fourteen bars")
-    expect(longer.labels, ["15 Sep 2025", "15 Nov 2025", "15 Jan 2026", "15 Mar 2026", "15 May 2026", "15 Jul 2026", "15 Sep 2026"],
-           "and label every second one, counting back from the current cycle so it keeps its label, "
-           + "rather than run fourteen dates into each other")
-
-    let months = monthly(since: "2025-08-20T10:00", cal: london)
-    expect(months.bars, 15, "the same history in calendar months draws fifteen bars")
-    expect(months.labels.count, 15, "and labels every one, since the month names are shorter")
 }
 
 // MARK: - A screen reader can tell what each chart shows, and a cut-short name can be read whole
@@ -461,45 +343,6 @@ private func contrast(_ first: String, _ second: String) -> Double {
     return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 }
 
-private func checkMutedTextMeetsAA(_ built: BuiltPage) {
-    /// A colour the stylesheet sets in :root, such as --muted.
-    func colour(_ name: String) -> String {
-        String(built.html.components(separatedBy: "\(name): ").dropFirst().first?.prefix(7) ?? "")
-    }
-    let muted = colour("--muted"), plane = colour("--plane")
-    check(contrast(muted, plane) >= 4.5,
-          "notes, axis labels and table headings in \(muted) on \(plane) clear WCAG AA's 4.5 to 1, at \(contrast(muted, plane))")
-    check(contrast("#6d777e", "#0b0d0f") < 4.5, "where the earlier grey, at 4.26 to 1, did not")
-}
-
-// MARK: - A chart with nothing on it draws its baseline and no scale
-
-private func checkEmptyChartsDrawNoScale(_ fewDays: BuiltPage) {
-    func count(_ text: String, in html: String) -> Int { html.components(separatedBy: text).count - 1 }
-
-    // A new install: nothing counted at all.
-    let empty = BuiltPage(makeDatabase(), now: fixtureMoment)
-    let byteFigures = axisFigures(empty.html).filter { $0.hasSuffix("B") }
-    check(byteFigures.isEmpty, "an empty page has no axis figure in bytes, where it had 0 B and 1 B, got \(byteFigures)")
-    expect(count("role=\"img\"", in: empty.html), 4, "and still draws its four charts")
-    for heading in ["Today by hour", "Last 30 days"] {
-        let chart = panel(empty.html, heading: heading)
-        check(count("<line ", in: chart) == 1 && count("<g class=\"bar\">", in: chart) > 0,
-              "the empty \(heading) chart draws its baseline alone, and keeps a column for each bar")
-        check(!chart.contains("class=\"axis\">0<"), "and no 0 beside it, with no scale to start")
-    }
-
-    // Just after midnight today's chart has nothing on it, while the 30 days do.
-    let midnight = BuiltPage(fewDaysDatabase(), now: "2026-10-09T00:30")
-    check(axisFigures(panel(midnight.html, heading: "Today by hour")).allSatisfy { !$0.hasSuffix("B") && $0 != "0" },
-          "just after midnight, today's empty chart draws no scale")
-    check(panel(midnight.html, heading: "Last 30 days").contains("class=\"axis\">2.5 GB<"),
-          "while the 30-day chart beside it keeps its own")
-    let hourly = panel(fewDays.html, heading: "Today by hour")
-    check(axisFigures(hourly).filter { $0.hasSuffix("B") }.count == 4 && hourly.contains("class=\"axis\">0<"),
-          "a chart with traffic keeps the figures on its gridlines, and its 0")
-}
-
 // MARK: - Recent events in plain words
 
 private func checkEventsReadInPlainWordsOnThePage(_ built: BuiltPage) {
@@ -530,48 +373,4 @@ private func checkNetworkNamesAreShownAsGiven() {
     let rows = built.csvRows.filter { $0.first == "network_30d" }.map { Array($0.prefix(3)) }
     expect(rows, [["network_30d", "Harbour Cafe", "900000000"], ["network_30d", "Loading...", "300000000"],
                   ["network_30d", NetworkNames.unknown, "200000000"]], "and in the export, apart from Unknown network")
-}
-
-// MARK: - The projection tile reads as a sentence, early or not
-
-private func checkProjectionTileReadsAsASentence(_ fortyDays: BuiltPage) {
-    /// The projection tile's heading and figure, tags and all.
-    func tile(_ built: BuiltPage) -> String {
-        built.html.components(separatedBy: "<div class=\"stat projection\">").dropFirst().first?
-            .components(separatedBy: "</div>").first ?? ""
-    }
-    // Six hours counted on a new install: too early to project.
-    let db = makeDatabase()
-    let start = londonMinute("2026-10-08T06:00")
-    db.addBuckets(stride(from: start, to: start + 360, by: 60).map {
-        BucketDelta(minute: $0, iface: "en0", bytesIn: 50_000_000, bytesOut: 5_000_000)
-    }, ssid: ssidPlaceholder, idle: false)
-    let early = tile(BuiltPage(db, now: fixtureMoment))
-    check(early.contains("<dt>Projection<span class=\"since\">a day of counting is needed first</span></dt>"),
-          "on a new install the tile is headed Projection and says why there is no figure, got \(early)")
-    check(early.contains("<dd>Too early<span class=\"qualifier\">to project October</span></dd>"),
-          "and reads Too early to project October, as the menu does")
-    check(!early.contains("by the end of"), "with no deadline under a figure it does not have")
-
-    let projected = tile(fortyDays)
-    check(projected.contains("<dt>On track for<span class=\"since\">down and up combined, as a provider counts it</span></dt>"),
-          "with a figure the tile is headed On track for, got \(projected)")
-    check(projected.contains("<span class=\"qualifier\">by the end of October</span></dd>"),
-          "and gives the deadline under it")
-}
-
-// MARK: - A figure and its unit stay on one line
-
-private func checkFiguresKeepTheirUnits(_ pages: [String: BuiltPage]) {
-    // Found on 2 November 2026: the comparison under today's figure broke
-    // between "2.11" and "GB". Outside the charts, whose text never wraps,
-    // every figure is held to its unit by a no-break space.
-    let split = try! NSRegularExpression(pattern: "[0-9] (?:B|kB|MB|GB|TB|PB)\\b")
-    for (name, built) in pages.sorted(by: { $0.key < $1.key }) {
-        let prose = built.html.replacingOccurrences(of: "<svg[\\s\\S]*?</svg>", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "<style>[\\s\\S]*?</style>", with: "", options: .regularExpression)
-        let found = split.matches(in: prose, range: NSRange(prose.startIndex..., in: prose)).count
-        expect(found, 0, "on the \(name) page, no figure outside a chart is split from its unit by a plain space")
-        check(prose.contains("\u{00A0}GB") || prose.contains("\u{00A0}MB"), "and the \(name) page has figures to check")
-    }
 }

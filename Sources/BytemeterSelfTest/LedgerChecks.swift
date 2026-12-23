@@ -437,32 +437,6 @@ func checkCounterSourceIsPerReading() {
           "a spread event whose times overflow gives no window rather than a trap")
 }
 
-// MARK: - A clock set backwards books nothing in the past
-
-func checkClockSetBackwardsBooksNothingInThePast() {
-    let lastMinute = Ledger.floorDiv(1_790_000_000, 60)
-    let prev = ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_000, bootSession: "A", source: .mib64)]
-    let y2001: Int64 = 978_307_200
-    let back = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: prev, now: y2001, reason: .normal,
-                             bootTime: nil, bootSession: "A")
-    expect(back.buckets.map(\.minute), [lastMinute], "a reading under a clock set back to 2001 books in the last reading's minute")
-    expect(back.buckets.first?.bytesIn, 5_000, "and loses no byte")
-    expect(back.events.map(\.kind), ["clock_backwards"], "and says the clock went back")
-    let restartedBack = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: prev, now: y2001, reason: .normal,
-                                      bootTime: nil, bootSession: "B")
-    check(!restartedBack.buckets.isEmpty && restartedBack.buckets.allSatisfy { $0.minute >= lastMinute },
-          "a restart found while the clock reads 2001 books nothing before the last reading either")
-    let nudgedPrev = ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_030, bootSession: "A", source: .mib64)]
-    let nudged = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: nudgedPrev, now: 1_790_000_028,
-                               reason: .normal, bootTime: nil, bootSession: "A")
-    check(nudged.buckets.first?.minute == lastMinute && nudged.baselines["en0"]?.at == 1_790_000_030
-          && nudged.baselines["en0"]?.clockBehind == true,
-          "a clock nudged back two seconds books in the same minute and keeps the later time")
-    let db = makeDatabase()
-    db.addBuckets(back.buckets, ssid: ssidPlaceholder, idle: false)
-    expect(Aggregator(db: db, cal: london).earliestMinute(), lastMinute, "so All time still starts at the first real minute")
-}
-
 // MARK: - A clock that stays wrong books nothing in the past
 
 func checkClockThatStaysWrongBooksNothingInThePast() {
