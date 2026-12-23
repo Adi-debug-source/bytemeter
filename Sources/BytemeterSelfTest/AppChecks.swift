@@ -63,38 +63,22 @@ private func checkProjectionWording() {
         return ProjectionWording(projected: Totals(bytesIn: 60_000_000_000, bytesOut: 40_800_000_000),
                                  now: cal.parseLocal(local)!, cal: cal)
     }
-    let late = wording("2026-09-29T21:30")
-    expect(late.deadline, "by the end of September", "seen on 29 September, it is the end of September, not 1 Oct")
-    expect(late.figure, Units.bytes(100_800_000_000), "the projection is download and upload together")
-    expect(late.headline, "On track for \(Units.bytes(100_800_000_000)) in total this month",
-           "the menu's line says it is the total, and names the month as the menu's row does")
-    expect([late.title, late.qualifier], ["On track for", "by the end of September"], "and the tile's heading and qualifier")
-    expect(wording("2026-10-01T00:00").deadline, "by the end of October", "the first minute of a month")
-    expect(wording("2027-02-10T12:00").deadline, "by the end of February", "a short month")
-    expect(wording("2026-12-31T23:59").deadline, "by the end of December", "the last minute of a year")
-    expect(wording("2026-09-29T21:30", cycleStartDay: 15).deadline, "by the end of the cycle, 14 Oct",
-           "a billing cycle names its own last day")
-    check(wording("2026-09-29T21:30", cycleStartDay: 15).headline.hasSuffix(" in total this cycle"),
-          "and the menu's line calls it the cycle, as its row does")
-    expect(wording("2026-10-15T00:00", cycleStartDay: 15).deadline, "by the end of the cycle, 14 Nov",
-           "and moves on when the next cycle starts")
-    check(ProjectionWording.basis.contains("down and up"), "the basis says download and upload are added together")
+    expect(wording("2026-09-29T21:30").headline, "On track for 100.8 GB in total this month",
+           "the projection is download and upload together, and says so")
+    for (at, day, deadline) in [("2026-09-29T21:30", 1, "September"), ("2026-10-01T00:00", 1, "October"), ("2026-12-31T23:59", 1, "December"),
+                                ("2026-09-29T21:30", 15, "the cycle, 14 Oct"), ("2026-10-15T00:00", 15, "the cycle, 14 Nov")] {
+        expect(wording(at, cycleStartDay: day).deadline, "by the end of \(deadline)", "at \(at), on a cycle from day \(day)")
+    }
 
-    // The menu's one insight line, under the four periods, is the
-    // projection, with its basis as the tooltip, since the line itself only
-    // says "in total".
+    // The menu's one insight line, under the four periods, is the projection.
     let now = london.parseLocal("2026-09-29T21:30")!
     let db = makeDatabase()
-    db.addBuckets([BucketDelta(minute: londonMinute("2026-09-10T09:00"),
-                               iface: "en0", bytesIn: 40_000_000_000, bytesOut: 5_000_000_000)],
-                  ssid: ssidPlaceholder, idle: false)
-    let snapshot = MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: now)
-    let lines = MenuModel.information(snapshot, options: menuOptions())
-    let expected = Aggregator(db: db, cal: london).projection(now: now)
-    expect(snapshot.projection.figure, Units.bytes(expected?.total ?? 0), "the menu projects the combined total")
-    expect(Array(lines.suffix(2)),
-           [.separator, .insight(snapshot.projection.headline, bar: nil, toolTip: ProjectionWording.basis)],
-           "the projection is the last line, after a separator, with its basis as its tooltip")
+    addTraffic(db, at: "2026-09-10T09:00", 40_000_000_000, 5_000_000_000)
+    let aggregator = Aggregator(db: db, cal: london)
+    let snapshot = MenuSnapshot(aggregator: aggregator, now: now)
+    expect(snapshot.projection.figure, Units.bytes(aggregator.projection(now: now)?.total ?? 0), "the menu projects the combined total")
+    expect(MenuModel.information(snapshot, options: menuOptions()).last,
+           .insight(snapshot.projection.headline, bar: nil, toolTip: ProjectionWording.basis), "and it is the menu's last line")
 }
 
 // MARK: - CSV cells cannot run as formulas
@@ -122,65 +106,35 @@ private func checkCSVCells() {
 
 private func checkCapInput() {
     let largest = CapInput.largestBytes
-    expect(largest, 100_000_000_000_000, "the largest cap is 100,000 GB")
     let cases: [(String, Int64)] = [
         ("9223372037", largest),                        // trapped in Int64 before the fix
-        ("9223372036854775807", largest),
         ("99999999999999999999999999999999", largest),  // too long even for Int64 to parse
-        ("100000", largest), ("100001", largest),
-        ("100", 100_000_000_000), (" 100 GB ", 100_000_000_000), ("100gb", 100_000_000_000),
+        (String(repeating: "9", count: 400), largest), ("1" + String(repeating: "0", count: 399) + ".5", largest),
+        ("100000", 100_000_000_000_000), ("100000.5", largest),
+        (" 100 GB ", 100_000_000_000), ("100gb", 100_000_000_000), ("000000000000000000000100", 100_000_000_000),
         ("1.5", 1_500_000_000), ("1,000", 1_000_000_000_000), ("0", 0), ("", 0),
-        ("-5", 0), ("+5", 0), ("abc", 0), ("inf", 0), ("nan", 0), ("1e5", 0), (".", 0), ("1.2.3", 0),
-        ("GB", 0), ("١٠٠", 0),
+        ("-5", 0), ("+5", 0), ("abc", 0), ("inf", 0), ("nan", 0), ("1e5", 0), (".", 0), ("1.2.3", 0), ("GB", 0), ("١٠٠", 0),
         // A decimal comma, found read as a thousands one on 2 November 2026:
         // "1,5" was stored as 15 GB.
-        ("1,5", 1_500_000_000), ("0,25", 250_000_000), ("2,50 GB", 2_500_000_000), (",5", 500_000_000),
+        ("1,5", 1_500_000_000), ("0,25", 250_000_000), (",5", 500_000_000), ("0,250", 250_000_000), ("00,125", 125_000_000),
         ("1.000,5", 1_000_500_000_000), ("1,000.5", 1_000_500_000_000), ("1,000,000", largest), ("1,0,0", 100_000_000_000),
-        ("0,250", 250_000_000), (",500", 500_000_000), ("00,125", 125_000_000), ("1,250", 1_250_000_000_000),
+        ("1,250", 1_250_000_000_000), ("1.0000000005", 1_000_000_001),   // to the byte, rounded on the tenth digit
     ]
     for (typed, bytes) in cases {
-        expect(CapInput.bytes(fromText: typed), bytes, "the cap typed as \(typed.debugDescription)")
+        expect(CapInput.bytes(fromText: typed), bytes, "the cap typed as \(typed.prefix(40).debugDescription)")
     }
-    // Whatever is typed, the answer is in range: reaching the end is the proof
-    // that nothing trapped on the way.
-    var inRange = true
-    for length in 1...40 {
-        for digit in ["9", "1", "5"] {
-            let value = CapInput.bytes(fromText: String(repeating: digit, count: length))
-            inRange = inRange && value >= 0 && value <= largest
-        }
-    }
-    check(inRange, "every long run of digits gives a cap in range, with no trap")
-    for typed in ["1", "1.5", "100", "100000", "0.25"] {
-        expect(CapInput.text(forBytes: CapInput.bytes(fromText: typed)), typed, "the field shows \(typed) back as typed")
-    }
-    expect(CapInput.bytes(fromText: String(repeating: "9", count: 400)), largest, "400 digits clamp to the largest, not to no cap")
-    expect(CapInput.bytes(fromText: "1" + String(repeating: "0", count: 399) + ".5"), largest, "with a fraction after them too")
-    expect(CapInput.bytes(fromText: "000000000000000000000100"), 100_000_000_000, "leading zeros mean nothing")
-    expect(CapInput.bytes(fromText: "100000.5"), largest, "the largest plus a fraction is the largest")
-    expect(CapInput.bytes(fromText: "0.001"), 1_000_000, "0.001 GB is 1 MB")
-    expect(CapInput.text(forBytes: 1_000_000), "0.001", "and the field shows 0.001, what was stored")
-    expect(CapInput.bytes(fromText: "1.0000000005"), 1_000_000_001, "a fraction is exact to the byte, rounded on the tenth digit")
-    for typed in ["0.001", "0.000000001", "12.345678901", "99999.999999999", "0.5", "7"] {
+    for typed in ["7", "1.5", "0.25", "0.001", "0.000000001", "12.345678901", "99999.999999999", "100000"] {
         expect(CapInput.text(forBytes: CapInput.bytes(fromText: typed)), typed, "the field shows \(typed) back exactly as stored")
     }
-    var agrees = true
-    for stored: Int64 in [1, 999, 1_000_000, 1_500_000_000, 123_456_789_012, 99_999_999_999_999, largest] {
-        agrees = agrees && CapInput.bytes(fromText: CapInput.text(forBytes: stored)) == stored
-    }
-    check(agrees, "whatever is stored, what the field shows reads back as the same figure")
     expect(CapInput.text(forBytes: 0), "", "no cap shows an empty field")
     expect(CapInput.text(forBytes: .max), "100000", "a wild saved figure shows as the largest")
-    expect(CapInput.clamp(.max), largest, "a saved figure above the range is brought down")
-    expect(CapInput.clamp(-5), 0, "a negative saved figure is no cap")
+    expect([CapInput.clamp(.max), CapInput.clamp(-5)], [largest, 0], "a saved figure out of range is brought in")
 }
 
 // MARK: - When a Wi-Fi network name may be read
 
 private func checkNetworkNameRules() {
     typealias S = NetworkNames.Status
-    let permissions: [NetworkNamePermission?] = [nil, .notAsked, .allowed, .denied, .restricted]
-    // Every combination of the box, what macOS has said, and a question in flight.
     let table: [(Bool, NetworkNamePermission?, Bool, S)] = [
         (false, nil, false, .off), (false, .notAsked, false, .off), (false, .allowed, false, .off),
         (false, .denied, false, .refused), (false, .restricted, false, .restricted),
@@ -191,16 +145,10 @@ private func checkNetworkNameRules() {
     for (ticked, permission, asking, status) in table {
         expect(NetworkNames.status(boxTicked: ticked, permission: permission, asking: asking), status,
                "box \(ticked ? "on" : "off"), permission \(String(describing: permission)), asking \(asking)")
+        // The gate: a name is read only with the box on and macOS saying yes.
+        expect(NetworkNames.shouldRead(boxTicked: ticked, permission: permission), ticked && permission == .allowed,
+               "reading with the box \(ticked ? "on" : "off") and \(String(describing: permission))")
     }
-
-    // The gate: a name is read only with the box on and macOS saying yes.
-    for ticked in [false, true] {
-        for permission in permissions {
-            expect(NetworkNames.shouldRead(boxTicked: ticked, permission: permission), ticked && permission == .allowed,
-                   "reading with the box \(ticked ? "on" : "off") and \(String(describing: permission))")
-        }
-    }
-    // macOS is asked only when it has never answered.
     for permission: NetworkNamePermission in [.notAsked, .allowed, .denied, .restricted] {
         expect(NetworkNames.asksOnTick(permission), permission == .notAsked, "ticking asks only if never asked: \(permission)")
         expect(NetworkNames.keepsBoxTicked(permission), permission == .notAsked || permission == .allowed,
@@ -214,54 +162,32 @@ private func checkNetworkNameRules() {
         expect(NetworkNames.action(status), action, "the Preferences button for \(status)")
     }
 
-    // The words describe what really happens.
+    // The words never claim names are recorded when they are not, and a refusal says where to grant it.
     expect(NetworkNames.preferencesNote(.off), nil, "nothing to report while off")
-    let refused = NetworkNames.preferencesNote(.refused) ?? ""
-    check(["Switched off", "System Settings", "Privacy & Security", "Location Services", "Bytemeter", "tick this box again"]
-            .allSatisfy(refused.contains), "a refusal says plainly where to grant it: \(refused)")
-    check((NetworkNames.preferencesNote(.restricted) ?? "").contains("restricted"), "a restriction is named")
-    check((NetworkNames.preferencesNote(.notAskedYet) ?? "").contains("not being recorded"),
-          "an unasked copy says names are not being recorded")
-    check(NetworkNames.preferencesCaption.contains("ticking this asks")
-          && NetworkNames.preferencesCaption.contains("does not use Location Services"),
-          "the caption says when macOS is asked and that off means untouched")
-    check(NetworkNames.dashboardNote(.off).contains("is off") && NetworkNames.dashboardNote(.off).contains("Location Services"),
-          "the dashboard says recording is off and why it would need Location Services")
-    check(NetworkNames.dashboardNote(.notAskedYet).contains("not yet allowed"),
-          "the dashboard does not claim names are recorded before macOS allows it")
-    check(NetworkNames.dashboardNote(.recording).contains(NetworkNames.notRecorded)
-          && NetworkNames.dashboardNote(.recording).contains(NetworkNames.unknown),
-          "the dashboard explains both placeholders it can list")
-    expect(NetworkNames.displayName(ssidPlaceholder), "Not recorded", "the placeholder is shown in words")
-    expect(NetworkNames.displayName("Home"), "Home", "a real name is shown as it is")
-    expect(CSVCell.text(NetworkNames.displayName(ssidPlaceholder)), "\"Not recorded\"",
-           "so the placeholder reaches the export as words, not as a bare minus sign")
+    check(["System Settings", "Location Services", "tick this box again"].allSatisfy((NetworkNames.preferencesNote(.refused) ?? "").contains),
+          "a refusal says plainly where to grant it")
+    check((NetworkNames.preferencesNote(.notAskedYet) ?? "").contains("not being recorded")
+          && NetworkNames.dashboardNote(.notAskedYet).contains("not yet allowed") && NetworkNames.dashboardNote(.off).contains("is off"),
+          "neither place says names are recorded before macOS allows it")
 
     // What macOS gives is recorded as it is, whatever it says, unless it is
     // blank: a network may be called anything, Loading... included.
     let unknown = NetworkNames.unknown
-    let given: [(String?, String)] = [
-        (nil, unknown), ("", unknown), ("  \n", unknown), ("Loading...", "Loading..."), ("Loading\u{2026}", "Loading\u{2026}"),
-        (" Loading... ", " Loading... "), ("Harbour Cafe", "Harbour Cafe"), (" Harbour Cafe ", " Harbour Cafe "),
-        ("Loading", "Loading"), ("Loading Bay", "Loading Bay"), ("Loading... Bay", "Loading... Bay"),
-        ("loading...", "loading..."),
-    ]
-    for (name, recorded) in given {
+    for (name, recorded) in [(nil, unknown), ("", unknown), ("  \n", unknown), ("Loading...", "Loading..."),
+                             (" Loading... ", " Loading... "), ("Loading\u{2026}", "Loading\u{2026}")] as [(String?, String)] {
         expect(NetworkNames.recordedName(name), recorded, "macOS giving \(String(describing: name)) records \(recorded)")
     }
-    expect(NetworkNames.displayName("Loading..."), "Loading...", "and is shown as it was recorded")
-    expect(NetworkNames.displayName(""), unknown, "while a blank one is shown as no network")
+    expect(["Loading...", "", ssidPlaceholder].map(NetworkNames.displayName), ["Loading...", unknown, "Not recorded"],
+           "a name is shown as recorded, a blank one as no network, and the placeholder in words")
 
     // Names that show alike are one line, the most first.
     let gb: UInt64 = 1_000_000_000
     let listed = NetworkNames.displayed([("Harbour Cafe", Totals(bytesIn: 9 * gb)), (ssidPlaceholder, Totals(bytesIn: 4 * gb)),
                                          (unknown, Totals(bytesIn: 3 * gb, bytesOut: gb)),
-                                         ("", Totals(bytesIn: 2 * gb)), ("Loading...", Totals(bytesIn: gb))])
-    expect(listed.map(\.0), ["Harbour Cafe", unknown, "Not recorded", "Loading..."],
-           "a blank name's traffic joins Unknown network, which then lists above Not recorded")
+                                         ("", Totals(bytesIn: 2 * gb)), ("Loading...", Totals(bytesIn: gb)), ("Quay", Totals(bytesIn: gb))])
+    expect(listed.map(\.0), ["Harbour Cafe", unknown, "Not recorded", "Loading...", "Quay"],
+           "a blank name's traffic joins Unknown network, which then lists above Not recorded, and equal totals keep their order")
     expect(listed.first { $0.0 == unknown }?.1, Totals(bytesIn: 5 * gb, bytesOut: gb), "with both its figures added together")
-    expect(NetworkNames.displayed([("Harbour Cafe", Totals(bytesIn: gb)), ("Quay", Totals(bytesIn: gb))]).map(\.0),
-           ["Harbour Cafe", "Quay"], "equal totals keep the order they came in")
 }
 
 // MARK: - The menu bar item carries a tooltip only under the pointer

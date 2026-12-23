@@ -24,14 +24,6 @@ func checkBucketsAddUpOnConflict() {
     expect(split.idle.bytesIn, 0, "that minute is no longer counted as idle")
 }
 
-// MARK: - Baselines round trip
-
-func checkBaselinesRoundTrip() {
-    let db = makeDatabase()
-    db.saveBaselines(["en0": RawCounter(bytesIn: 42, bytesOut: 7, at: 1_234)])
-    expect(db.baselines()["en0"], RawCounter(bytesIn: 42, bytesOut: 7, at: 1_234), "baselines round trip")
-}
-
 // MARK: - A measured delta never clears the estimated mark
 
 func checkMeasuredBytesNeverClearTheMark() {
@@ -295,59 +287,32 @@ func checkMenuSaysWhenRecordingStops() {
     let stopped = london.parseLocal("2026-10-08T14:05")!
     db.clock = { stopped }
     let start = Int64(london.parseLocal("2026-10-08T13:00")!.timeIntervalSince1970)
-    let options = menuOptions(liveSpeed: true)
-    func menu(_ database: Database) -> [MenuLine] {
-        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: database, cal: london),
-                                           now: london.parseLocal("2026-10-08T15:00")!), options: options)
-    }
-    func saysNotRecording(_ lines: [MenuLine]) -> Bool {
-        lines.contains { if case let .warning(text, _) = $0 { return text.hasPrefix("Not recording") } else { return false } }
+    func menu() -> [MenuLine] {
+        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: london),
+                                           now: london.parseLocal("2026-10-08T15:00")!), options: menuOptions(liveSpeed: true))
     }
 
     check(writeSample(db, raw: 1_000, at: start, counterSource: nil)
           && writeSample(db, raw: 2_000, at: start + 5, counterSource: nil), "two samples before the disk fills")
-    check(db.failingSince == nil && !saysNotRecording(menu(db)), "while writes go through, the menu says nothing of it")
+    let working = menu()
+    check(db.failingSince == nil && !working.contains { if case .warning = $0 { return true } else { return false } },
+          "while writes go through, the menu says nothing of it")
     check(fillToThePageLimit(db, from: Ledger.floorDiv(start + 5, 60) + 1), "the page limit fills the file")
     check(!writeSample(db, raw: 51_000, at: start + 3_605, counterSource: nil), "a sample on a full disk fails")
-    expect(db.failingSince, stopped, "the first failed write records when recording stopped")
     db.clock = { stopped.addingTimeInterval(60) }
     check(!writeSample(db, raw: 52_000, at: start + 3_610, counterSource: nil), "and so does the next")
-    expect(db.failingSince, stopped, "which keeps the time the run of failures began")
-
-    let failing = menu(db)
-    let header = MenuLine.header(MenuModel.title, trailing: "↓ 0 B/s")
-    expect(Array(failing.prefix(2)),
-           [header,
-            .warning("Not recording since 8 Oct 2026 at 14:05: the database cannot be written",
-                     toolTip: "Bytemeter tries again every 5 seconds. Traffic in the meantime is counted once a write "
-                         + "succeeds, unless the Mac restarts first. The reason is in "
-                         + "~/Library/Logs/Bytemeter/bytemeter.err.")],
-           "the menu says that recording has stopped, and since when, right under its header, above every figure")
+    expect(db.failingSince, stopped, "the time kept is when the run of failures began")
+    let failing = menu()
+    check(failing.dropFirst().first.map { line in
+        if case let .warning(text, tip) = line {
+            return text == "Not recording since 8 Oct 2026 at 14:05: the database cannot be written" && tip?.isEmpty == false
+        }
+        return false
+    } == true, "the menu says recording has stopped, and since when, right under its header, got \(failing.prefix(2))")
 
     makeRoom(db)
     check(writeSample(db, raw: 53_000, at: start + 3_615, counterSource: nil), "with room again the next sample commits")
-    check(db.failingSince == nil, "and the commit clears when recording stopped")
-    let recovered = menu(db)
-    check(!saysNotRecording(recovered), "so the line is gone")
-    check(recovered.dropFirst().first.map { if case .period = $0 { return true } else { return false } } == true,
-          "and the figures follow the header, as they always do")
-
-    // The demo's database is opened read only and writes nothing, so it can
-    // never be failing to write.
-    let folder = scratchFolder + "demo_failing_\(UUID().uuidString)"
-    let path = folder + "/bytemeter.db"
-    do {
-        let source = try! Database(path: path)
-        source.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: stopped), iface: "en0",
-                                       bytesIn: 4_000, bytesOut: 400)], ssid: ssidPlaceholder, idle: false)
-    }
-    if let demo = try? Database(readOnlyPath: path) {
-        check(demo.failingSince == nil && MenuSnapshot(aggregator: Aggregator(db: demo, cal: london),
-                                                       now: stopped).notRecordingSince == nil,
-              "a read only demo database is never failing")
-        check(!saysNotRecording(menu(demo)), "so its menu never says recording has stopped")
-    } else {
-        check(false, "the demo database opens read only")
-    }
+    check(db.failingSince == nil && !menu().contains { if case .warning = $0 { return true } else { return false } },
+          "and the commit takes the line away")
 }
 

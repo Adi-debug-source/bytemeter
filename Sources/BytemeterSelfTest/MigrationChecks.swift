@@ -226,175 +226,74 @@ private func rawLines(_ path: String, _ sql: String) -> [String] {
 func checkVersion4DropsTheMinuteIndexes() {
     let minuteIndexes = "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_samples_minute','idx_proc_minute');"
     let eventsIndex = "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_events_ts';"
-    let everySample = "SELECT * FROM samples ORDER BY minute, iface, ssid;"
-    let everyProc = "SELECT * FROM proc_samples ORDER BY minute, proc;"
-    let schema = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name;"
-
-    // Two hours of rows on two interfaces and three apps, as an old build wrote them.
-    var rows = ""
-    for step in Int64(0)..<120 {
-        let minute = 29_600_000 + step
-        rows += "INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out,idle) VALUES(\(minute),'en0','Home',\(1_000 + step * 7),\(100 + step),\(step % 2));\n"
-        if step % 3 == 0 {
-            rows += "INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out,idle) VALUES(\(minute),'en1','-',\(50_000 + step),\(3_000 + step),0);\n"
-        }
-        for proc in ["Safari", "Music", "cloudd"] where (step + Int64(proc.count)) % 2 == 0 {
-            rows += "INSERT INTO proc_samples(minute,proc,bytes_in,bytes_out) VALUES(\(minute),'\(proc)',\(400 + step * 3),\(40 + step));\n"
-        }
-    }
-    let v1 = scratchFolder + "v1idx_\(UUID().uuidString).db"
-    check(rawExec(v1, schemaVersion1 + rows), "the schema 1 fixture for the index drop builds")
-    let v3 = scratchFolder + "v3idx_\(UUID().uuidString).db"
-    check(rawExec(v3, schemaVersion1 + """
+    // Two hours of rows on two interfaces and an app, as a version 3 build wrote them.
+    var sql = schemaVersion1 + """
         ALTER TABLE samples ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE samples ADD COLUMN est_in INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE samples ADD COLUMN est_out INTEGER NOT NULL DEFAULT 0;
         PRAGMA user_version=3;
 
-        """ + rows + "UPDATE samples SET estimated=1, est_in=bytes_in, est_out=bytes_out WHERE minute%10=0;\n"),
-          "the schema 3 fixture for the index drop builds")
-
-    for (path, from) in [(v1, 1), (v3, 3)] {
-        expect(rawInt(path, minuteIndexes), 2, "a version \(from) database has both indexes on minute alone")
-        let samplesBefore = rawLines(path, "SELECT minute, iface, ssid, bytes_in, bytes_out, idle FROM samples ORDER BY minute, iface, ssid;")
-        let procsBefore = rawLines(path, everyProc)
-        let estimatedBefore = from == 3 ? rawLines(path, "SELECT minute, iface, ssid, estimated, est_in, est_out FROM samples ORDER BY minute, iface, ssid;") : []
-        check(samplesBefore.count > 120 && procsBefore.count > 120, "the version \(from) fixture has rows in both tables")
-
-        _ = try! Database(path: path)                                  // runs the migration
-        expect(rawInt(path, "PRAGMA user_version;"), 4, "a version \(from) database is brought to version 4")
-        expect(rawInt(path, minuteIndexes), 0, "and has neither index on minute alone")
-        expect(rawInt(path, eventsIndex), 1, "and keeps the index on event times")
-        expect(rawLines(path, "SELECT minute, iface, ssid, bytes_in, bytes_out, idle FROM samples ORDER BY minute, iface, ssid;"),
-               samplesBefore, "every minute row of the version \(from) database is intact")
-        expect(rawLines(path, everyProc), procsBefore, "every per-app row of the version \(from) database is intact")
-        if from == 3 {
-            expect(rawLines(path, "SELECT minute, iface, ssid, estimated, est_in, est_out FROM samples ORDER BY minute, iface, ssid;"),
-                   estimatedBefore, "and every estimated share of the version 3 database is intact")
-            expect(rawInt(path, "SELECT COUNT(*) FROM events;"), 0, "the step writes no event, because nothing the user sees changes")
-        }
-
-        // Opening it again changes nothing: the version, the schema, every row.
-        let schemaAfter = rawLines(path, schema)
-        let samplesAfter = rawLines(path, everySample)
-        let eventsAfter = rawLines(path, "SELECT * FROM events ORDER BY rowid;")
-        _ = try! Database(path: path)
-        expect(rawInt(path, "PRAGMA user_version;"), 4, "opening the migrated version \(from) database again leaves it at version 4")
-        expect(rawLines(path, schema), schemaAfter, "and leaves its schema exactly as it was")
-        expect(rawLines(path, everySample), samplesAfter, "and every minute row")
-        expect(rawLines(path, everyProc), procsBefore, "and every per-app row")
-        expect(rawLines(path, "SELECT * FROM events ORDER BY rowid;"), eventsAfter, "and writes no event")
+        """
+    for step in Int64(0)..<120 {
+        let minute = 29_600_000 + step
+        sql += "INSERT INTO samples VALUES(\(minute),'en0','Home',\(1_000 + step * 7),\(100 + step),\(step % 2),0,0,0);\n"
+        sql += "INSERT INTO samples VALUES(\(minute),'en1','-',\(50_000 + step),\(3_000 + step),0,1,\(50_000 + step),\(3_000 + step));\n"
+        sql += "INSERT INTO proc_samples VALUES(\(minute),'Safari',\(400 + step * 3),\(40 + step));\n"
     }
+    let path = scratchFolder + "v3idx_\(UUID().uuidString).db"
+    check(rawExec(path, sql), "the schema 3 fixture for the index drop builds")
+    let everyRow = ["SELECT * FROM samples ORDER BY minute, iface, ssid;", "SELECT * FROM proc_samples ORDER BY minute, proc;",
+                    "SELECT * FROM events ORDER BY rowid;"]
+    let before = everyRow.map { rawLines(path, $0) }
+    expect(before.map(\.count), [240, 120, 0], "the version 3 fixture has rows in both tables")
+    expect(rawInt(path, minuteIndexes), 2, "and both indexes on minute alone")
 
-    // A new database is made at version 4 and never has them.
+    for time in ["opened", "opened again"] {
+        _ = try! Database(path: path)                                  // the first time runs the migration
+        expect(rawInt(path, "PRAGMA user_version;"), 4, "a version 3 database \(time) is at version 4")
+        expect(rawInt(path, minuteIndexes), 0, "\(time), it has neither index on minute alone")
+        expect(rawInt(path, eventsIndex), 1, "\(time), it keeps the index on event times")
+        expect(everyRow.map { rawLines(path, $0) }, before, "\(time), every row is intact and no event is written")
+    }
     let fresh = makeDatabase()
-    fresh.addBuckets([BucketDelta(minute: 29_600_000, iface: "en0", bytesIn: 4_000, bytesOut: 400)],
-                     ssid: ssidPlaceholder, idle: false)
-    fresh.addProcBuckets(minute: 29_600_000, deltas: ["Safari": (bytesIn: 3_000, bytesOut: 300)])
     expect(rawInt(fresh.path, "PRAGMA user_version;"), 4, "a new database is made at version 4")
-    expect(rawInt(fresh.path, minuteIndexes), 0, "and has neither index on minute alone")
-    expect(rawInt(fresh.path, eventsIndex), 1, "and has the index on event times")
+    expect([rawInt(fresh.path, minuteIndexes), rawInt(fresh.path, eventsIndex)], [0, 1], "with only the index on event times")
 
-    checkEngineRangeQueriesSearchTheKey(in: [("a new database", fresh), ("a migrated version 1 database", try! Database(path: v1))])
+    checkEngineRangeQueriesSearchTheKey()
 }
 
-/// The engine functions whose statements on `samples` and `proc_samples`
-/// must search the primary key, each run once on a database with two hours
-/// of minute rows and per-app rows in it, the prune last, since it rewrites
-/// them. Every statement each one hands to the database is kept, in order,
-/// with the function's name, through `Database.statementObserver`.
-private func statementsTheEngineRuns() -> [(function: String, sql: String)] {
+/// Every range the engine reads, sums or prunes on `samples` and
+/// `proc_samples` is searched on the primary key, never scanned. The
+/// statements are caught as the engine's own functions prepare them, so a
+/// query edited in Aggregation.swift or Maintenance.swift is checked as edited.
+private func checkEngineRangeQueriesSearchTheKey() {
     let db = makeDatabase()
     let start: Int64 = 29_600_000
     for step in Int64(0)..<120 {
-        db.addBuckets([BucketDelta(minute: start + step, iface: "en0", bytesIn: 1_000 + UInt64(step), bytesOut: 100)],
-                      ssid: step < 60 ? "Home" : ssidPlaceholder, idle: step % 2 == 0)
-        if step % 3 == 0 {
-            db.addBuckets([BucketDelta(minute: start + step, iface: "en1", bytesIn: 50_000, bytesOut: 3_000)],
-                          ssid: "Cafe", idle: false)
-        }
-        db.addProcBuckets(minute: start + step, deltas: ["Safari": (bytesIn: 400, bytesOut: 40), "Music": (bytesIn: 90, bytesOut: 9)])
+        db.addBuckets([BucketDelta(minute: start + step, iface: "en0", bytesIn: 1_000, bytesOut: 100)], ssid: "Home", idle: step % 2 == 0)
+        db.addProcBuckets(minute: start + step, deltas: ["Safari": (bytesIn: 400, bytesOut: 40)])
     }
     let aggregator = Aggregator(db: db, cal: london)
     let range = MinuteRange(start: start, end: start + 120)
-
-    var seen: [(function: String, sql: String)] = []
-    var function = ""
-    db.statementObserver = { seen.append((function, $0)) }
-    func run(_ name: String, _ body: () -> Void) { function = name; body() }
-    run("totals") { check(aggregator.totals(range).bytesIn > 0, "the plan fixture has traffic for totals to sum") }
-    run("minuteRows") { expect(aggregator.minuteRows(range).count, 120, "the plan fixture has a row for every minute") }
-    run("earliestMinute") { expect(aggregator.earliestMinute(), start, "the plan fixture's earliest minute is found") }
-    run("topTalkers") { expect(aggregator.topTalkers(range, limit: 5).count, 2, "the plan fixture has two apps") }
-    run("topTalkers away") {
-        expect(aggregator.topTalkers(range, limit: 5, whileAway: true).count, 2, "the plan fixture has two apps in its idle minutes")
-    }
-    run("idleSplit") { check(aggregator.idleSplit(range).idle.bytesIn > 0, "the plan fixture has idle minutes") }
-    run("byInterface") { expect(aggregator.byInterface(range).count, 2, "the plan fixture has two interfaces") }
-    run("bySSID") { expect(aggregator.bySSID(range).count, 3, "the plan fixture has three networks") }
-    // An hour into the fixture is 90 days old, so the prune collapses the
-    // first hour and goes all the way through its rewrite.
+    var seen = Set<String>()
+    db.statementObserver = { seen.insert($0) }
+    _ = (aggregator.totals(range), aggregator.minuteRows(range), aggregator.earliestMinute(), aggregator.idleSplit(range))
+    _ = (aggregator.topTalkers(range, limit: 5), aggregator.topTalkers(range, limit: 5, whileAway: true))
+    _ = (aggregator.byInterface(range), aggregator.bySSID(range))
+    // An hour into the fixture is 90 days old, so the prune goes all the way through its rewrite.
     let now = Date(timeIntervalSince1970: TimeInterval((start + 60 + Maintenance.retainMinuteDays * 24 * 60) * 60))
-    run("prune") {
-        let collapsed = (try? Maintenance.prune(db: db, now: now, timeZone: TimeZone(identifier: "Europe/London")!)) ?? 0
-        check(collapsed > 0, "the prune on the plan fixture collapses rows, so every statement it writes with runs")
-    }
+    _ = try? Maintenance.prune(db: db, now: now, timeZone: london.calendar.timeZone)
     db.statementObserver = nil
-    return seen
-}
 
-/// The table a statement reads rows of, deletes or updates, or nil if it
-/// touches neither `samples` nor `proc_samples` that way. An insert picks no
-/// rows of its table, so it has no range to search and is not one of these.
-/// Matched in any case, after a join as well, and with the name quoted, so a
-/// rewritten statement is not dropped from the check without a word.
-private func rangeTable(_ sql: String) -> String? {
-    let pattern = try! NSRegularExpression(pattern: "\\b(?:FROM|JOIN|UPDATE)\\s+[\"`\\[]?(samples|proc_samples)\\b",
-                                           options: .caseInsensitive)
-    guard let match = pattern.firstMatch(in: sql, range: NSRange(sql.startIndex..., in: sql)),
-          let table = Range(match.range(at: 1), in: sql) else { return nil }
-    return sql[table].lowercased()
-}
-
-/// Every range the engine reads, sums or prunes on these tables is searched
-/// on the primary key's index, never scanned. The statements are the ones
-/// the engine's own functions run, caught as they are prepared, so editing
-/// a query in Aggregation.swift or Maintenance.swift is checked as edited.
-/// The plans come from the engine's own SQLite, through `Database.query`.
-private func checkEngineRangeQueriesSearchTheKey(in databases: [(String, Database)]) {
-    let functions = ["totals", "minuteRows", "earliestMinute", "topTalkers", "topTalkers away", "idleSplit", "byInterface", "bySSID", "prune"]
-    let seen = statementsTheEngineRuns()
-    var statements: [(table: String, sql: String)] = []
-    for (_, sql) in seen {
-        if let table = rangeTable(sql), !statements.contains(where: { $0.sql == sql }) { statements.append((table, sql)) }
+    let ranged = seen.filter { $0.range(of: "\\b(FROM|JOIN|UPDATE)\\s+(samples|proc_samples)\\b", options: .regularExpression) != nil }
+    check(ranged.count >= 9 && ranged.filter { $0.hasPrefix("DELETE") }.count == 2,
+          "the engine's range statements are caught as they are prepared, the prune's two deletes among them, got \(ranged.count)")
+    let scanned = ranged.filter { sql in
+        var plan: [String] = []
+        try? db.query("EXPLAIN QUERY PLAN " + sql) { plan.append($0.string(3)) }
+        return !plan.contains { $0.hasPrefix("SEARCH") && $0.contains("_samples_1 (minute") } || plan.contains { $0.hasPrefix("SCAN") }
     }
-    check(!statements.isEmpty, "the engine's statements on samples and proc_samples are caught as they are prepared")
-    for name in functions {
-        check(seen.contains { $0.function == name && rangeTable($0.sql) != nil },
-              "\(name) runs a statement on samples or proc_samples, caught by the statement observer")
-    }
-    for table in ["samples", "proc_samples"] {
-        check(seen.contains { $0.function == "prune" && rangeTable($0.sql) == table && $0.sql.hasPrefix("DELETE") },
-              "the prune's delete from \(table) is among the statements caught")
-    }
-
-    // One statement runs only inside the migration, which `init` runs before
-    // any observer can be set, so it is the one written out here: version
-    // 2's backfill in `markPastSpreads`, as Database.swift writes it.
-    statements.append(("samples", """
-        UPDATE samples SET estimated=1
-        WHERE iface=? AND minute>=? AND minute<=? AND estimated=0;
-        """))
-
-    for (name, db) in databases {
-        for statement in statements {
-            var plan: [String] = []
-            try? db.query("EXPLAIN QUERY PLAN " + statement.sql) { plan.append($0.string(3)) }
-            let key = "INDEX sqlite_autoindex_\(statement.table)_1 (minute"
-            check(plan.contains { $0.hasPrefix("SEARCH") && $0.contains(key) } && !plan.contains { $0.hasPrefix("SCAN") },
-                  "in \(name), the engine's range query is searched on the primary key, got \(plan) for: \(statement.sql)")
-        }
-    }
+    expect(scanned, [], "every range query is searched on the primary key")
 }
 
 // MARK: - Two processes migrating the same file

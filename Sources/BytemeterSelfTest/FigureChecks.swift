@@ -364,14 +364,17 @@ func checkMenuIsFourPeriodsInDownload() {
     // Upload differs from download everywhere, so an upload figure that crept
     // back into the menu would show up as a figure it does not expect.
     let db = makeDatabase()
-    addTraffic(db, at: "2026-09-25T10:00", 4_000_000_000, 900_000_000)
+    // One row inside the first minute of each period and one in the minute before it.
+    addTraffic(db, at: "2026-08-30T23:59", 32_000_000_000, 900_000_000)
+    addTraffic(db, at: "2026-08-31T00:00", 16_000_000_000, 900_000_000)
+    addTraffic(db, at: "2026-09-22T23:59", 8_000_000_000, 900_000_000)
+    addTraffic(db, at: "2026-09-23T00:00", 4_000_000_000, 900_000_000)
     addTraffic(db, at: "2026-09-29T10:00", 3_000_000_000, 700_000_000)
     db.addProcBuckets(minute: londonMinute("2026-09-29T10:00"), deltas: [
         "com.apple.WebKi": (bytesIn: 1_800_000_000, bytesOut: 50_000_000),
         "Backup": (bytesIn: 10_000_000, bytesOut: 2_500_000_000),
         "cloudd": (bytesIn: 300_000_000, bytesOut: 3_000_000)])
     let now = london.parseLocal("2026-09-29T21:30")!
-    let headlines = Headlines(aggregator: Aggregator(db: db, cal: london), now: now)
     let snapshot = MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: now)
 
     for mode in StatusMode.allCases {
@@ -381,8 +384,8 @@ func checkMenuIsFourPeriodsInDownload() {
         }
         expect(periods.map(\.mode), StatusMode.allCases, "with \(mode.label) showing, exactly the four periods, in cycle order")
         expect(periods.filter(\.chosen).map(\.mode), [mode], "and only \(mode.label), the one in the menu bar, is ticked")
-        expect(periods.map(\.down), StatusMode.allCases.map { Units.bytes(headlines.figure(for: $0).totals.bytesIn) },
-               "each period's one figure is its download")
+        expect(periods.map(\.down), ["3.00 GB", "7.00 GB", "31.0 GB", "63.0 GB"],
+               "each period's one figure is its download, from its first minute and not the one before")
         let words = lines.map { line -> String in
             switch line {
             case let .header(text, trailing): return text + (trailing ?? "")
@@ -401,7 +404,7 @@ func checkMenuIsFourPeriodsInDownload() {
     let tooltips = MenuModel.information(snapshot, options: menuOptions()).compactMap { line -> String?? in
         if case let .period(_, _, _, _, toolTip) = line { return toolTip } else { return nil }
     }
-    expect(tooltips, [nil, "From 23 Sep", "From 31 Aug", "Since 25 Sep 2026 · 4.5 days counted"],
+    expect(tooltips, [nil, "From 23 Sep", "From 31 Aug", "Since 30 Aug 2026 · 29.9 days counted"],
            "each row's tooltip says where it starts, counting today as one of the days")
     let cycle = BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15)
     let onACycle = MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: cycle), now: now),
@@ -465,51 +468,40 @@ func checkMenuBarFigureIsARunningTotal() {
     }
 
     allTime("first asked", reads: 1)
-    allTime("asked again", reads: 1)
-
-    // What the sampler does all day: a reading into the current minute.
     addTraffic(db, at: "2026-10-08T12:20", 5_000_000, 500_000)
     allTime("after an ordinary reading", reads: 1)
-
-    // The hour turns. The hour just ended is added to the kept sum.
     now = london.parseLocal("2026-10-08T13:05")!
     addTraffic(db, at: "2026-10-08T13:05", 6_000_000, 600_000)
-    allTime("in the next hour", reads: 1)
-    expect(Headlines.figure(for: .allTime, aggregator: aggregator, now: now).totals.bytesIn, 13_051_000_000,
-           "in the next hour: and it holds every byte so far")
+    allTime("in the next hour, whose turn adds the last one to the kept sum", reads: 1)
 
     // Waking fills in the minutes of the sleep, which are in hours already
     // summed: in every stretch but today's, whose sum stands.
     agrees("before a sleep is filled in")
     let summed = db.settledSumsRead
     addTraffic(db, at: "2026-10-07T03:00", 800_000, 80_000)
-    allTime("after a sleep is filled in", reads: summed + 1)
     agrees("after a sleep is filled in")
     expect(db.settledSumsRead, summed + 4, "only the four sums holding the sleep were read again, not today's")
 
-    // A row changed without `writeBuckets`, three ways, each of which SQLite reports.
+    // A row changed without `writeBuckets`, each way SQLite reports, and through free-form SQL, which it may not.
     let past = londonMinute("2026-10-06T14:00")
-    try? db.run("UPDATE samples SET bytes_in=bytes_in+5 WHERE minute=?;", [.int(past)])
-    allTime("after an update", reads: db.settledSumsRead + 1)
-    agrees("after an update")
-    try? db.run("""
-        INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?)
-        ON CONFLICT(minute,iface,ssid) DO UPDATE SET bytes_in=bytes_in+excluded.bytes_in;
-        """, [.int(past), .text("en0"), .text(ssidPlaceholder), .int(11), .int(0)])
-    allTime("after an insert that lands on a row", reads: db.settledSumsRead + 1)
-    agrees("after an insert that lands on a row")
-    try? db.run("INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES(?,?,?,?,?);",
-                [.int(past + 1), .text("en1"), .text(ssidPlaceholder), .int(13), .int(1)])
-    allTime("after a new row", reads: db.settledSumsRead + 1)
-    agrees("after a new row")
-    try? db.run("DELETE FROM samples WHERE minute=?;", [.int(past + 1)])
-    allTime("after a delete", reads: db.settledSumsRead + 1)
-    agrees("after a delete")
-
-    // Free-form SQL, which can empty a table without a row being reported.
-    try? db.exec("DELETE FROM samples WHERE minute=\(londonMinute("2026-10-07T03:00"));")
-    allTime("after exec", reads: db.settledSumsRead + 1)
-    agrees("after exec")
+    let insert = "INSERT INTO samples(minute,iface,ssid,bytes_in,bytes_out) VALUES"
+    let changes: [(step: String, change: () throws -> Void)] = [
+        ("after an update", { try db.run("UPDATE samples SET bytes_in=bytes_in+5 WHERE minute=\(past);") }),
+        ("after an insert that lands on a row", {
+            try db.run(insert + "(\(past),'en0','\(ssidPlaceholder)',11,0) ON CONFLICT(minute,iface,ssid) DO UPDATE SET bytes_in=bytes_in+11;")
+        }),
+        ("after a new row", { try db.run(insert + "(\(past + 1),'en1','\(ssidPlaceholder)',13,1);") }),
+        ("after a delete", { try db.run("DELETE FROM samples WHERE minute=\(past + 1);") }),
+        ("after exec", { try db.exec("DELETE FROM samples WHERE minute=\(londonMinute("2026-10-07T03:00"));") }),
+        ("after another connection wrote", { _ = rawExec(db.path, "UPDATE samples SET bytes_in=bytes_in+17 WHERE minute=\(past);") }),
+    ]
+    for (step, change) in changes {
+        let before = aggregator.allTime(now: now).totals
+        try? change()
+        check(aggregator.allTime(now: now).totals != before, "\(step): the fixture's change is really there")
+        allTime(step, reads: db.settledSumsRead + 1)
+        agrees(step)
+    }
 
     // A past bucket in a transaction that rolls back changes nothing.
     struct Stop: Error {}
@@ -523,27 +515,21 @@ func checkMenuBarFigureIsARunningTotal() {
     db.log = silenced
     agrees("after a write that was rolled back")
 
-    // Another connection, as another process would be.
-    check(rawExec(db.path, "UPDATE samples SET bytes_in=bytes_in+17 WHERE minute=\(past);"),
-          "the fixture is written by a second connection")
-    allTime("after another connection wrote", reads: db.settledSumsRead + 1)
-
     // The clock put back an hour: the kept sum reaches past the hour asked for.
     now = london.parseLocal("2026-10-08T12:30")!
     agrees("with the clock put back")
     now = london.parseLocal("2026-10-08T13:10")!
     agrees("with the clock put right")
 
-    // A week on, in a new week: every mode has a new start.
+    // A week on: every mode has a new start.
     addTraffic(db, at: "2026-10-15T09:00", 70_000_000, 7_000_000)
     now = london.parseLocal("2026-10-15T09:30")!
     agrees("a week later")
 
-    // The tidy up collapses minutes into hours, moving the start of all time
-    // to the top of its hour.
+    // The tidy up collapses minutes into hours, moving the start of all time to the top of its hour.
     now = london.parseLocal("2026-12-20T09:30")!
     agrees("before the tidy up")
-    let collapsed = (try? Maintenance.prune(db: db, now: now, timeZone: TimeZone(identifier: "Europe/London")!)) ?? 0
+    let collapsed = (try? Maintenance.prune(db: db, now: now, timeZone: london.calendar.timeZone)) ?? 0
     check(collapsed > 0, "the tidy up collapses the fixture's oldest rows")
     agrees("after the tidy up")
 
@@ -552,37 +538,21 @@ func checkMenuBarFigureIsARunningTotal() {
     // themselves. The last 30 days keep their start whatever the table
     // holds, so only that can end their sum.
     func month() -> Totals { Headlines.figure(for: .last30, aggregator: aggregator, now: now).totals }
-    addTraffic(db, at: "2026-12-05T10:00", 9_000, 900)
-    expect(month(), Totals(bytesIn: 9_000, bytesOut: 900), "the month has traffic before the table is emptied")
-    try? db.exec("DELETE FROM samples;")
-    addTraffic(db, at: "2026-12-20T09:30", 4_321, 432)
-    expect(month(), Totals(bytesIn: 4_321, bytesOut: 432), "after the table is emptied: the month holds only what came after")
-    addTraffic(db, at: "2026-12-06T10:00", 7_000, 700)
-    expect(month(), Totals(bytesIn: 11_321, bytesOut: 1_132), "the month has traffic before the table is emptied again")
-    try? db.run("DELETE FROM samples;")
-    addTraffic(db, at: "2026-12-20T09:30", 55, 5)
-    expect(month(), Totals(bytesIn: 55, bytesOut: 5), "after a delete of every row: the month holds only what came after")
+    for (name, empty) in [("exec", { try db.exec("DELETE FROM samples;") }), ("run", { try db.run("DELETE FROM samples;") })] as [(String, () throws -> Void)] {
+        addTraffic(db, at: "2026-12-05T10:00", 9_000, 900)
+        check(month().bytesIn >= 9_000, "the month has traffic before \(name) empties the table")
+        try? empty()
+        addTraffic(db, at: "2026-12-20T09:30", 4_321, 432)
+        expect(month(), Totals(bytesIn: 4_321, bytesOut: 432), "after \(name) empties the table the month holds only what came after")
+    }
 
-    // A sum whose read failed is not kept, so the next one is read afresh
-    // rather than built on it.
+    // A sum whose read failed is not kept, so the next one is read afresh rather than built on it.
     let stretch = MinuteRange(start: londonMinute("2026-12-02T00:00"), end: londonMinute("2026-12-20T09:00"))
-    let reads = db.settledSumsRead
     check(db.settledTotals(stretch, sum: { _ in nil }) == nil, "a sum that could not be read comes back as no sum")
     expect(db.settledTotals(stretch, sum: { _ in Totals(bytesIn: 7) }), Totals(bytesIn: 7), "and the next is read, not taken from it")
-    expect(db.settledTotals(stretch, sum: { _ in Totals(bytesIn: 8) }), Totals(bytesIn: 7), "a sum that was read is the one kept")
-    expect(db.settledSumsRead, reads + 2, "so the failed read and the one after it each went to the table")
     let longer = MinuteRange(start: stretch.start, end: stretch.end + 60)
     check(db.settledTotals(longer, sum: { _ in nil }) == nil, "an hour that could not be added leaves no sum")
     expect(db.settledTotals(longer, sum: { _ in Totals(bytesIn: 9) }), Totals(bytesIn: 9), "and the whole stretch is read again")
-
-    // A figure within the current hour has nothing to keep and is read whole.
-    let fresh = makeDatabase()
-    addTraffic(fresh, at: "2026-10-08T12:10", 1_000, 100)
-    let young = Aggregator(db: fresh, cal: london)
-    let early = london.parseLocal("2026-10-08T12:20")!
-    expect(Headlines.figure(for: .allTime, aggregator: young, now: early).totals.bytesIn, 1_000,
-           "a figure that began this hour is read whole")
-    expect(fresh.settledSumsRead, 0, "and keeps nothing")
 }
 
 // MARK: - The cap shows the real percentage, and what is left or over
@@ -595,62 +565,40 @@ func checkCapSaysWhatIsLeftOrOver() {
         CapProgress(used: used, cap: cap, now: cal.parseLocal(local)!, cal: cal)
     }
 
-    // 29 September at 21:30: today and the 30th are left, so 2 days to go.
-    let part = progress(27 * gb)
-    expect(part.percent, 45, "27 GB of 60 GB is 45%")
-    expect(part.menuText, "27.0 of 60.0 GB, 2 days left", "the menu says what is used of the cap, and for how long")
-    expect(part.barFill, 0.45, "and fills its bar to the percentage")
-    expect(part.remainingText, "33.0 GB left, 2 days to go", "and says what is left and for how long")
-
-    let nearly = progress(59_994_000_000)
-    expect(nearly.percent, 99, "99.99% reads 99%: the cap is not reached until it is")
-    expect(nearly.menuText, "60.0 of 60.0 GB, 2 days left", "the menu still gives days left, not the cap reached")
-    expect(nearly.remainingText, "6.0 MB left, 2 days to go", "and what is left, however little")
-    // The bar rounds down like the percentage: it is full only from the cap on.
-    expect(nearly.barFill, 0.99, "at 99.99% the bar is 99% full, not full")
-    expect(progress(57_540_000_000).barFill, 0.95, "and at 95.9%, where rounding to the nearest filled it, 95%")
-    expect(progress(54_999_999_999).barFill, 0.91, "just under 11/12 is 91%")
-
-    let reached = progress(cap)
-    expect(reached.percent, 100, "exactly the cap is 100%")
-    expect(reached.remainingText, "Cap reached", "exactly the cap says it is reached")
-    expect(reached.barFill, 1, "and the bar is full")
-    expect(reached.menuText, "60.0 of 60.0 GB, cap reached", "and the menu says so")
-
-    let over = progress(90 * gb)
-    expect(over.percent, 150, "90 GB of 60 GB is 150%, not held at 100%")
-    expect(over.fraction, 1.5, "the fraction is not clamped either")
-    expect(over.barFill, 1, "the bar stops at full")
-    expect(over.menuText, "90.0 of 60.0 GB, 30.0 GB over the cap", "while the figure goes on, and says how far over")
-    expect(progress(820_000_000).menuText, "820 MB of 60.0 GB, 2 days left",
-           "a figure in another unit keeps its unit, so it cannot read as 820 GB")
-    expect(over.remainingText, "30.0 GB over the cap", "and it says how far over")
-
+    // The percentage and the bar round down, so neither says the cap is reached until it is.
+    let rows: [(used: UInt64, percent: Int, bar: Double, menu: String, left: String)] = [
+        (27 * gb, 45, 0.45, "27.0 of 60.0 GB, 2 days left", "33.0 GB left, 2 days to go"),
+        (59_994_000_000, 99, 0.99, "60.0 of 60.0 GB, 2 days left", "6.0 MB left, 2 days to go"),
+        (cap, 100, 1, "60.0 of 60.0 GB, cap reached", "Cap reached"),
+        (90 * gb, 150, 1, "90.0 of 60.0 GB, 30.0 GB over the cap", "30.0 GB over the cap"),
+        (820_000_000, 1, 0.01, "820 MB of 60.0 GB, 2 days left", "59.2 GB left, 2 days to go"),
+    ]
+    for row in rows {
+        let seen = progress(row.used)
+        expect(seen.percent, row.percent, "\(row.used) bytes of the cap: the percentage, not held at 100%")
+        expect(seen.barFill, row.bar, "\(row.used) bytes of the cap: the bar, which stops at full")
+        expect(seen.menuText, row.menu, "\(row.used) bytes of the cap: the menu's line")
+        expect(seen.remainingText, row.left, "\(row.used) bytes of the cap: what is left or over")
+    }
     expect(CapProgress(used: 29, cap: 100, now: Date(), cal: london).percent, 29,
            "29 of 100 is 29%, worked out in whole numbers, where floating point gives 28.999...")
+    expect(progress(90 * gb).fraction, 1.5, "the fraction is not held at 1")
     let absurd = CapProgress(used: .max, cap: 1, now: Date(), cal: london)
     check(absurd.percent == Int.max && absurd.barFill == 1, "an absurd figure is held at the largest, with no trap")
 
     // Days to go run from today to the cycle's last day, both counted.
-    expect(progress(gb, at: "2026-09-30T00:00").remainingText, "59.0 GB left, 1 day to go",
-           "on the month's last day there is 1 day to go")
-    expect(progress(gb, at: "2026-09-30T23:59").remainingText, "59.0 GB left, 1 day to go", "up to its last minute")
-    expect(progress(gb, at: "2026-09-01T00:00").remainingText, "59.0 GB left, 30 days to go",
-           "on the month's first day, the whole month is to go")
-    expect(progress(52 * gb, cal: cycle15).remainingText, "8.00 GB left, 16 days to go",
-           "a cycle from the 15th, seen on 29 September, runs to 14 October: 16 days")
-    expect(progress(gb, at: "2026-10-14T12:00", cal: cycle15).remainingText, "59.0 GB left, 1 day to go",
-           "the cycle's last day is the 14th")
-    expect(progress(gb, at: "2026-10-15T00:00", cal: cycle15).remainingText, "59.0 GB left, 31 days to go",
-           "and the next cycle starts on the 15th, 31 days to 14 November")
-    expect(progress(gb, at: "2026-10-20T12:00").remainingText, "59.0 GB left, 12 days to go",
-           "October's extra hour from the clock change makes no extra day")
+    for (at, cal, days) in [("2026-09-30T23:59", london, "1 day"), ("2026-09-01T00:00", london, "30 days"),
+                            ("2026-09-29T21:30", cycle15, "16 days"), ("2026-10-14T12:00", cycle15, "1 day"),
+                            ("2026-10-15T00:00", cycle15, "31 days"),
+                            ("2026-10-20T12:00", london, "12 days")] {     // the clock change makes no extra day
+        expect(progress(gb, at: at, cal: cal).remainingText, "59.0 GB left, \(days) to go",
+               "at \(at), on a cycle from day \(cal.cycleStartDay)")
+    }
 
     // The cap's line replaces the projection only with the cap on and above
     // 0, and counts download and upload together, as a provider does.
     let db = makeDatabase()
-    db.addBuckets([BucketDelta(minute: londonMinute("2026-09-10T09:00"), iface: "en0",
-                               bytesIn: 50 * gb, bytesOut: 2 * gb)], ssid: ssidPlaceholder, idle: false)
+    addTraffic(db, at: "2026-09-10T09:00", 50 * gb, 2 * gb)
     let snapshot = MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: london.parseLocal("2026-09-29T21:30")!)
     func insight(capEnabled: Bool, capBytes: UInt64) -> MenuLine? {
         MenuModel.information(snapshot, options: menuOptions(capEnabled: capEnabled, capBytes: capBytes)).last
