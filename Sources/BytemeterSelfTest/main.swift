@@ -73,6 +73,9 @@ let everyCheck: [() -> Void] = [
     checkMenuSaysCountingHasJustStarted,
     checkEventsReadInPlainWords,
     checkKeptFormattersLabelAsAFreshOne,
+    checkTopTalkersWhileAway,
+    checkSavedModesAndProcessNames,
+    checkBusiestDayReachesTheFirstOfALongMonth,
     runAppChecks,
     runDashboardChecks,
 ]

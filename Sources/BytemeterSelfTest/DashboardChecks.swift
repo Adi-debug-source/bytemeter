@@ -24,6 +24,8 @@ func runDashboardChecks() {
     checkNetworkNamesAreShownAsGiven()
     checkAwayListOnThePage(fewDays)
     checkPortsAreNamedOnThePage(unnamed: fewDays)
+    checkPageAsOfAMomentMatchesThatMoment()
+    checkCapPanelAndBillingCycles(months: fortyDays, cycles: fortyDaysOnACycle)
 }
 
 // MARK: - The fixtures
@@ -373,4 +375,64 @@ private func checkNetworkNamesAreShownAsGiven() {
     let rows = built.csvRows.filter { $0.first == "network_30d" }.map { Array($0.prefix(3)) }
     expect(rows, [["network_30d", "Harbour Cafe", "900000000"], ["network_30d", "Loading...", "300000000"],
                   ["network_30d", NetworkNames.unknown, "200000000"]], "and in the export, apart from Unknown network")
+}
+
+// MARK: - As of a moment, nothing later counts
+
+private func checkPageAsOfAMomentMatchesThatMoment() {
+    // One database runs three days past the moment asked about; the other
+    // holds only what existed at it. The page, the export and the menu must be the same.
+    let moment = "2026-10-02T21:30", asOf = london.parseLocal(moment)!
+    let last = BytemeterCalendar.minute(from: asOf)
+    let later = makeDatabase(), then = makeDatabase()
+    for db in [later, then] {
+        db.transaction {
+            for step in Int64(-1_600)...(db === later ? 120 : 0) {
+                let minute = last + step * 37
+                db.addBuckets([BucketDelta(minute: minute, iface: minute % 3 == 0 ? "en1" : "en0", bytesIn: UInt64(1_000 + (minute % 977) * 1_301),
+                                           bytesOut: UInt64(100 + (minute % 89) * 97), estimated: minute % 11 == 0)],
+                              ssid: ssidPlaceholder, idle: minute % 5 == 0)
+                db.addProcBuckets(minute: minute, deltas: [minute % 2 == 0 ? "Safari" : "Music": (UInt64(minute % 1_000) * 50, 10)])
+            }
+        }
+    }
+    let past = BuiltPage(later, now: moment), live = BuiltPage(then, now: moment)
+    check(past.html == live.html, "the page as of a moment is the page at that moment")
+    expect(past.csvRows, live.csvRows, "and so is the export")
+    func menu(_ db: Database) -> [MenuLine] {
+        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: asOf), options: menuOptions())
+    }
+    expect(menu(later), menu(then), "and so is the menu")
+    check(BuiltPage(later, now: "2026-10-05T21:30").html != BuiltPage(then, now: "2026-10-05T21:30").html, "though the later rows are there")
+    for bad in ["2026-10-02 21:30", "2026-13-02T21:30", "2026-10-02", "21:30", ""] {
+        check(london.parseLocal(bad) == nil, "\"\(bad)\" is refused as a moment rather than guessed")
+    }
+}
+
+// MARK: - The cap panel, and what a billing cycle changes on the page
+
+private func checkCapPanelAndBillingCycles(months: BuiltPage, cycles: BuiltPage) {
+    // 66 MB an hour, down and up together: 37.224 GB from 15 September, 11.88 GB from 1 October.
+    check(!months.html.contains("Monthly cap"), "with no cap set, the page has no cap panel")
+    for (cal, cap, note) in [(cycleFrom15th, 40_000_000_000, "37.2\u{00A0}GB of 40.0\u{00A0}GB used, 93%. 2.78\u{00A0}GB left, 7 days to go."),
+                             (london, 10_000_000_000, "11.9\u{00A0}GB of 10.0\u{00A0}GB used, 118%. 1.88\u{00A0}GB over the cap.")] {
+        let built = BuiltPage(fortyUniformDaysDatabase(), now: fixtureMoment, cal: cal, capBytes: UInt64(cap))
+        check(panel(built.html, heading: "Monthly cap").contains(note), "the cap panel reads \(note)")
+    }
+    for (built, names, table) in [(months, ["Aug 2026", "Sep 2026", "Oct 2026"], "This month"), (cycles, ["15 Aug 2026", "15 Sep 2026"], "This cycle")] {
+        expect(built.csvRows.filter { $0.first == "month" }.map { $0[1] }, names, "the export names each month, or the day each cycle starts")
+        check(built.html.contains("<caption>\(table)</caption>"), "and the second Top talkers table is \(table)")
+    }
+
+    // Fourteen cycles are too many dates to print, so every second one is, the current one always.
+    let db = makeDatabase()
+    addTraffic(db, at: "2025-08-20T10:00", 1_000_000, 100_000)
+    let labels = panel(BuiltPage(db, now: fixtureMoment, cal: cycleFrom15th).html, heading: "Month by month")
+        .components(separatedBy: "text-anchor=\"middle\" class=\"axis\">").dropFirst().map { $0.components(separatedBy: "<")[0] }
+    expect([labels.count.description, labels.last ?? ""], ["7", "15 Sep 2026"], "a long history keeps its labels apart, and the current one")
+
+    // A new install: no made-up scale, and no projection.
+    let empty = BuiltPage(makeDatabase(), now: fixtureMoment).html
+    expect(axisFigures(empty).filter { $0.hasSuffix("B") }, [], "an empty page has no axis figure in bytes, where it had 0 B and 1 B")
+    check(empty.contains("Too early") && !empty.contains("On track for"), "and says it is too early to project")
 }

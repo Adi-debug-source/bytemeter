@@ -369,6 +369,7 @@ func checkMenuIsFourPeriodsInDownload() {
     addTraffic(db, at: "2026-08-31T00:00", 16_000_000_000, 900_000_000)
     addTraffic(db, at: "2026-09-22T23:59", 8_000_000_000, 900_000_000)
     addTraffic(db, at: "2026-09-23T00:00", 4_000_000_000, 900_000_000)
+    addTraffic(db, at: "2026-09-28T23:00", 1_000_000_000, 900_000_000)
     addTraffic(db, at: "2026-09-29T10:00", 3_000_000_000, 700_000_000)
     db.addProcBuckets(minute: londonMinute("2026-09-29T10:00"), deltas: [
         "com.apple.WebKi": (bytesIn: 1_800_000_000, bytesOut: 50_000_000),
@@ -376,6 +377,12 @@ func checkMenuIsFourPeriodsInDownload() {
         "cloudd": (bytesIn: 300_000_000, bytesOut: 3_000_000)])
     let now = london.parseLocal("2026-09-29T21:30")!
     let snapshot = MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: now)
+    let headlines = Headlines(aggregator: Aggregator(db: db, cal: london), now: now)
+    expect([headlines.today, headlines.yesterday, headlines.thisWeek, headlines.last7, headlines.thisMonth, headlines.last30,
+            headlines.allTime.totals].map { $0.bytesIn / 1_000_000_000 }, [3, 1, 4, 8, 16, 32, 64],
+           "each headline is its own period: today, all of yesterday, the week from Monday, 7 days, September, 30 days, all time")
+    check(Headlines.figure(for: .allTime, aggregator: Aggregator(db: makeDatabase(), cal: london), now: now).since == nil,
+          "with nothing counted, all time has no start date")
 
     for mode in StatusMode.allCases {
         let lines = MenuModel.information(snapshot, options: menuOptions(statusMode: mode, liveSpeed: true, rateIn: 2_100_000))
@@ -384,7 +391,7 @@ func checkMenuIsFourPeriodsInDownload() {
         }
         expect(periods.map(\.mode), StatusMode.allCases, "with \(mode.label) showing, exactly the four periods, in cycle order")
         expect(periods.filter(\.chosen).map(\.mode), [mode], "and only \(mode.label), the one in the menu bar, is ticked")
-        expect(periods.map(\.down), ["3.00 GB", "7.00 GB", "31.0 GB", "63.0 GB"],
+        expect(periods.map(\.down), ["3.00 GB", "8.00 GB", "32.0 GB", "64.0 GB"],
                "each period's one figure is its download, from its first minute and not the one before")
         let words = lines.map { line -> String in
             switch line {
@@ -711,4 +718,45 @@ func checkMonthByMonthKeepsTheNewestMonths() {
     let longRows = Aggregator(db: long, cal: london).monthly(now: now)
     check(longRows.count == Aggregator.maxMonths && longRows.first?.label == "Nov 2016" && longRows.last?.label == "Oct 2026",
           "a longer history keeps the newest \(Aggregator.maxMonths) months, got \(longRows.count) from \(longRows.first?.label ?? "") to \(longRows.last?.label ?? "")")
+}
+
+// MARK: - Apps while away are ranked over idle minutes alone
+
+func checkTopTalkersWhileAway() {
+    let db = makeDatabase()
+    for (minute, iface, idle) in [(10, "en0", true), (11, "en0", false), (12, "en0", true), (13, "en0", true),
+                                  (12, "en1", false)] as [(Int64, String, Bool)] {     // at the Mac by the time en1 was read
+        db.addBuckets([BucketDelta(minute: minute, iface: iface, bytesIn: 1_000, bytesOut: 100)], ssid: ssidPlaceholder, idle: idle)
+    }
+    for at in Int64(10)...14 {         // 14 has per-app rows and no interface row, so nobody knows
+        db.addProcBuckets(minute: at, deltas: ["Backup": (100, 1), "Safari": (at == 11 ? 90_000 : 10, 0)])
+    }
+    let talkers = Aggregator(db: db, cal: london).topTalkers(MinuteRange(start: 0, end: 20), limit: 5, whileAway: true)
+    expect(talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" }, ["Backup 200 2", "Safari 20 0"],
+           "only wholly idle minutes count, so the app busiest with someone there comes second")
+}
+
+// MARK: - The menu bar's mode, and the names of background processes
+
+func checkSavedModesAndProcessNames() {
+    expect(StatusMode.allCases.map(\.next), [.last7, .last30, .allTime, .today], "a right-click goes round all four and back to today")
+    // Up to 1.3.1 the cycle held this week and this month. A saved one must
+    // come back as the rolling period nearest it, not as today.
+    expect(["week", "month", StatusMode.last30.rawValue, StatusMode.allTime.rawValue, "fortnight", nil].map { StatusMode(saved: $0) },
+           [.last7, .last30, .last30, .allTime, .today, .today], "a saved mode comes back, old ones included, and an unknown one is today")
+    // The WebKit process loads pages for Mail and other apps too, so only the exact names in the list are changed.
+    expect(["cloudd", "Cloudd", "com.apple.WebKit", "Safari"].map(ProcessNames.plain), ["iCloud", "Cloudd", "com.apple.WebKit", "Safari"],
+           "a process not in the list keeps its own name")
+}
+
+// MARK: - The busiest day, from the rows the dashboard shares between its views
+
+func checkBusiestDayReachesTheFirstOfALongMonth() {
+    let db = makeDatabase()
+    addTraffic(db, at: "2026-10-01T00:00", 9_000, 900)
+    addTraffic(db, at: "2026-10-20T10:00", 5_000, 500)
+    let aggregator = Aggregator(db: db, cal: london)
+    let now = london.parseLocal("2026-10-31T23:50")!
+    let shared = aggregator.fetchMinutes(london.rollingDays(36, now: now))
+    expect(Headlines(aggregator: aggregator, now: now, from: shared).peakDay?.label, "1 Oct", "the 1st counts on the 31st")
 }

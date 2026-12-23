@@ -44,6 +44,12 @@ func checkMeasuredBytesNeverClearTheMark() {
     db.addBuckets([BucketDelta(minute: 400, iface: "en0", bytesIn: 1, bytesOut: 1)], ssid: ssidPlaceholder, idle: false)
     expect(estimatedFlag(db, minute: 400), 0, "two measured deltas leave a minute measured")
 
+    for (bytesIn, bytesOut) in [(70, 7), (30, 3)] as [(UInt64, UInt64)] {
+        db.addBuckets([BucketDelta(minute: 1_900, iface: "en0", bytesIn: bytesIn, bytesOut: bytesOut, estimated: true)],
+                      ssid: ssidPlaceholder, idle: false)
+    }
+    expect(estimatedBytes(db, minute: 1_900), [100, 10], "two estimates in one minute add up")
+
     let totals = Aggregator(db: db, cal: london).totals(MinuteRange(start: 0, end: 1_000))
     expect(totals.bytesIn, 302, "estimated bytes still count in the total")
     expect(totals.estimatedIn, 200, "only the estimated bytes count as estimated, not those measured into the same minute")

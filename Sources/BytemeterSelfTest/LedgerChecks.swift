@@ -458,6 +458,12 @@ func checkClockThatStaysWrongBooksNothingInThePast() {
     expect(all.since, BytemeterCalendar.date(fromMinute: goodMinute), "All time still starts at the real first minute")
     check(all.days < 1, "and has counted under a day, not 9,394, got \(all.days)")
 
+    let restarted = Ledger.ingest(readings: [reading("en0", 6_000, 600)],
+                                  previous: ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_000, bootSession: "A")],
+                                  now: 978_307_200, reason: .normal, bootTime: nil, bootSession: "B")
+    check(!restarted.buckets.isEmpty && restarted.buckets.allSatisfy { $0.minute >= goodMinute },
+          "a restart found while the clock reads 2001 books nothing before the last reading either")
+
     // A clock that jumps forward for a reading, then back: every byte once, nothing before the last good minute.
     var baselines = ["en0": RawCounter(bytesIn: 0, bytesOut: 0, at: 1_790_000_000, bootSession: "A", source: .mib64)]
     var counter: UInt64 = 0
