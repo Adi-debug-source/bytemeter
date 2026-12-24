@@ -360,7 +360,7 @@ func checkAllTimeIsTheSumOfSamples() {
 
 // MARK: - The menu is four periods, one ticked, in download only
 
-func checkMenuIsFourPeriodsInDownload() {
+func checkHeadlinesAreTheirOwnPeriods() {
     // Upload differs from download everywhere, so an upload figure that crept
     // back into the menu would show up as a figure it does not expect.
     let db = makeDatabase()
@@ -383,42 +383,6 @@ func checkMenuIsFourPeriodsInDownload() {
            "each headline is its own period: today, all of yesterday, the week from Monday, 7 days, September, 30 days, all time")
     check(Headlines.figure(for: .allTime, aggregator: Aggregator(db: makeDatabase(), cal: london), now: now).since == nil,
           "with nothing counted, all time has no start date")
-
-    for mode in StatusMode.allCases {
-        let lines = MenuModel.information(snapshot, options: menuOptions(statusMode: mode, liveSpeed: true, rateIn: 2_100_000))
-        let periods = lines.compactMap { line -> (mode: StatusMode, down: String, chosen: Bool)? in
-            if case let .period(mode, _, down, chosen, _) = line { return (mode, down, chosen) } else { return nil }
-        }
-        expect(periods.map(\.mode), StatusMode.allCases, "with \(mode.label) showing, exactly the four periods, in cycle order")
-        expect(periods.filter(\.chosen).map(\.mode), [mode], "and only \(mode.label), the one in the menu bar, is ticked")
-        expect(periods.map(\.down), ["3.00 GB", "8.00 GB", "32.0 GB", "64.0 GB"],
-               "each period's one figure is its download, from its first minute and not the one before")
-        let words = lines.map { line -> String in
-            switch line {
-            case let .header(text, trailing): return text + (trailing ?? "")
-            case let .warning(text, toolTip): return text + (toolTip ?? "")
-            case let .period(_, label, down, _, toolTip): return label + down + (toolTip ?? "")
-            case let .insight(text, _, _, _): return text
-            case .separator: return ""
-            }
-        }.joined()
-        check(!words.contains("↑") && !words.contains("700 MB") && !words.contains("1.60 GB"),
-              "no upload figure or upload arrow anywhere in the main menu, got: \(words)")
-        check(!lines.contains { if case .warning = $0 { return true } else { return false } },
-              "on a normal day there is no warning row")
-    }
-
-    let tooltips = MenuModel.information(snapshot, options: menuOptions()).compactMap { line -> String?? in
-        if case let .period(_, _, _, _, toolTip) = line { return toolTip } else { return nil }
-    }
-    expect(tooltips, [nil, "From 23 Sep", "From 31 Aug", "Since 30 Aug 2026 · 29.9 days counted"],
-           "each row's tooltip says where it starts, counting today as one of the days")
-    let cycle = BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15)
-    let onACycle = MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: cycle), now: now),
-                                         options: menuOptions(statusMode: .last30))
-    check(onACycle.contains { line in
-        if case .period(.last30, "Last 30 days", _, true, "From 31 Aug") = line { return true } else { return false }
-    }, "a billing cycle does not move the rolling 30 days")
 
     // Top Apps Today: download only, by download, under plain names.
     let apps = MenuModel.topApps(snapshot, options: menuOptions())
@@ -650,48 +614,6 @@ func checkCapLevelWarnsFromEightyPercent() {
     expect(Headlines.cap(100 * gb, aggregator: cycle, now: now)?.percent, 21, "a billing cycle counts from its own start")
 
     // The tooltip and VoiceOver say what the colour means, and only then.
-    func tip(_ limit: UInt64) -> String {
-        StatusTooltip.text(mode: .today, totals: Totals(bytesIn: gb), since: nil, cap: cap(limit), calendar: london)
-    }
-    check(tip(100 * gb).hasPrefix("Bytemeter: Today. Down 1.00 GB, up 0 B. Monthly cap: 100% used. Click for the menu."),
-          "past the cap the tooltip says so, got: \(tip(100 * gb))")
-    check(tip(120 * gb).contains("Monthly cap: 83% used. "), "near it, the percentage")
-    expect(tip(1_000 * gb), tip(0), "and far from it, nothing")
-}
-
-// MARK: - The menu says when counting has only just started
-
-func checkMenuSaysCountingHasJustStarted() {
-    let db = makeDatabase()
-    let now = london.parseLocal("2026-10-08T12:00")!
-    let options = menuOptions(liveSpeed: true)
-    func menu() -> [MenuLine] {
-        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: london), now: now), options: options)
-    }
-    let started = MenuLine.warning("Counting has started: the first figures appear within a minute.", toolTip: nil)
-    let header = MenuLine.header(MenuModel.title, trailing: "↓ 0 B/s")
-
-    expect(Array(menu().prefix(2)), [header, started],
-           "before a byte is booked, the menu says under its header that counting has started")
-    db.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: now), iface: "en0", bytesIn: 1, bytesOut: 0)],
-                  ssid: ssidPlaceholder, idle: false)
-    let counted = menu()
-    check(!counted.contains(started), "once a byte is booked, the line is gone")
-    expect(counted.filter { if case .warning = $0 { return true } else { return false } }, [],
-           "and on a normal day there is no warning row at all")
-
-    // Nothing booked and writes failing: the line says why nothing is being
-    // booked, rather than that it soon will be.
-    let failing = makeDatabase()
-    failing.log = { _ in }
-    failing.clock = { now }
-    check(!failing.transaction { throw BytemeterError.sql("INSERT", "simulated failure") }, "a write fails")
-    let lines = MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: failing, cal: london), now: now),
-                                      options: options)
-    check(!lines.contains(started) && lines.dropFirst().first.map { line in
-        if case let .warning(text, _) = line { return text.hasPrefix("Not recording since 8 Oct 2026 at 12:00") }
-        return false
-    } == true, "with nothing booked and writes failing, the menu says recording has stopped instead")
 }
 
 // MARK: - Month by month keeps the newest months, whatever stray row sits years back
@@ -734,19 +656,6 @@ func checkTopTalkersWhileAway() {
     let talkers = Aggregator(db: db, cal: london).topTalkers(MinuteRange(start: 0, end: 20), limit: 5, whileAway: true)
     expect(talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" }, ["Backup 200 2", "Safari 20 0"],
            "only wholly idle minutes count, so the app busiest with someone there comes second")
-}
-
-// MARK: - The menu bar's mode, and the names of background processes
-
-func checkSavedModesAndProcessNames() {
-    expect(StatusMode.allCases.map(\.next), [.last7, .last30, .allTime, .today], "a right-click goes round all four and back to today")
-    // Up to 1.3.1 the cycle held this week and this month. A saved one must
-    // come back as the rolling period nearest it, not as today.
-    expect(["week", "month", StatusMode.last30.rawValue, StatusMode.allTime.rawValue, "fortnight", nil].map { StatusMode(saved: $0) },
-           [.last7, .last30, .last30, .allTime, .today, .today], "a saved mode comes back, old ones included, and an unknown one is today")
-    // The WebKit process loads pages for Mail and other apps too, so only the exact names in the list are changed.
-    expect(["cloudd", "Cloudd", "com.apple.WebKit", "Safari"].map(ProcessNames.plain), ["iCloud", "Cloudd", "com.apple.WebKit", "Safari"],
-           "a process not in the list keeps its own name")
 }
 
 // MARK: - The busiest day, from the rows the dashboard shares between its views

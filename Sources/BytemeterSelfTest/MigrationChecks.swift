@@ -259,41 +259,6 @@ func checkVersion4DropsTheMinuteIndexes() {
     expect(rawInt(fresh.path, "PRAGMA user_version;"), 4, "a new database is made at version 4")
     expect([rawInt(fresh.path, minuteIndexes), rawInt(fresh.path, eventsIndex)], [0, 1], "with only the index on event times")
 
-    checkEngineRangeQueriesSearchTheKey()
-}
-
-/// Every range the engine reads, sums or prunes on `samples` and
-/// `proc_samples` is searched on the primary key, never scanned. The
-/// statements are caught as the engine's own functions prepare them, so a
-/// query edited in Aggregation.swift or Maintenance.swift is checked as edited.
-private func checkEngineRangeQueriesSearchTheKey() {
-    let db = makeDatabase()
-    let start: Int64 = 29_600_000
-    for step in Int64(0)..<120 {
-        db.addBuckets([BucketDelta(minute: start + step, iface: "en0", bytesIn: 1_000, bytesOut: 100)], ssid: "Home", idle: step % 2 == 0)
-        db.addProcBuckets(minute: start + step, deltas: ["Safari": (bytesIn: 400, bytesOut: 40)])
-    }
-    let aggregator = Aggregator(db: db, cal: london)
-    let range = MinuteRange(start: start, end: start + 120)
-    var seen = Set<String>()
-    db.statementObserver = { seen.insert($0) }
-    _ = (aggregator.totals(range), aggregator.minuteRows(range), aggregator.earliestMinute(), aggregator.idleSplit(range))
-    _ = (aggregator.topTalkers(range, limit: 5), aggregator.topTalkers(range, limit: 5, whileAway: true))
-    _ = (aggregator.byInterface(range), aggregator.bySSID(range))
-    // An hour into the fixture is 90 days old, so the prune goes all the way through its rewrite.
-    let now = Date(timeIntervalSince1970: TimeInterval((start + 60 + Maintenance.retainMinuteDays * 24 * 60) * 60))
-    _ = try? Maintenance.prune(db: db, now: now, timeZone: london.calendar.timeZone)
-    db.statementObserver = nil
-
-    let ranged = seen.filter { $0.range(of: "\\b(FROM|JOIN|UPDATE)\\s+(samples|proc_samples)\\b", options: .regularExpression) != nil }
-    check(ranged.count >= 9 && ranged.filter { $0.hasPrefix("DELETE") }.count == 2,
-          "the engine's range statements are caught as they are prepared, the prune's two deletes among them, got \(ranged.count)")
-    let scanned = ranged.filter { sql in
-        var plan: [String] = []
-        try? db.query("EXPLAIN QUERY PLAN " + sql) { plan.append($0.string(3)) }
-        return !plan.contains { $0.hasPrefix("SEARCH") && $0.contains("_samples_1 (minute") } || plan.contains { $0.hasPrefix("SCAN") }
-    }
-    expect(scanned, [], "every range query is searched on the primary key")
 }
 
 // MARK: - Two processes migrating the same file

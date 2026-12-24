@@ -8,13 +8,13 @@ import BytemeterCore
 // MARK: - Pruning keeps the estimated bytes exactly
 
 func checkPruningKeepsEstimatedBytesExactly() {
-    // One old hour: on en0 a single spread minute among 59 measured ones,
+    // One old hour: on en0 two spread minutes among 58 measured ones,
     // and on en1, on another network, measured minutes only.
     let db = makeDatabase()
     let now = london.parseLocal("2026-10-02T12:00")!
     let hour = londonMinute("2026-05-02T10:00")
     for offset in Int64(0)..<60 {
-        let spread = offset == 17
+        let spread = offset == 17 || offset == 40
         db.addBuckets([BucketDelta(minute: hour + offset, iface: "en0", bytesIn: spread ? 7_777 : 1_000,
                                    bytesOut: spread ? 333 : 100, estimated: spread)], ssid: ssidPlaceholder, idle: false)
         db.addBuckets([BucketDelta(minute: hour + offset, iface: "en1", bytesIn: 2_000, bytesOut: 200)], ssid: "Cafe", idle: false)
@@ -22,12 +22,12 @@ func checkPruningKeepsEstimatedBytesExactly() {
     let aggregator = Aggregator(db: db, cal: london)
     let range = MinuteRange(start: hour, end: hour + 60)
     let before = aggregator.totals(range)
-    expect(before, Totals(bytesIn: 59_000 + 7_777 + 120_000, bytesOut: 5_900 + 333 + 12_000, estimatedIn: 7_777, estimatedOut: 333),
-           "the hour before pruning holds one spread minute's bytes as estimated")
+    expect(before, Totals(bytesIn: 58_000 + 15_554 + 120_000, bytesOut: 5_800 + 666 + 12_000, estimatedIn: 15_554, estimatedOut: 666),
+           "the hour before pruning holds both spread minutes' bytes as estimated")
     expect(try! Maintenance.prune(db: db, now: now, timeZone: london.calendar.timeZone), 118,
            "pruning collapses every minute row but the two already on the hour")
-    expect(aggregator.totals(range), before, "a pruned hour keeps exactly its spread minute's estimated bytes, and its total")
-    expect(estimatedBytes(db, minute: hour), [7_777, 333], "on the collapsed row of the interface it was spread on")
+    expect(aggregator.totals(range), before, "a pruned hour keeps exactly its spread minutes' estimated bytes, and its total")
+    expect(estimatedBytes(db, minute: hour), [15_554, 666], "on the collapsed row of the interface it was spread on")
     expect(estimatedBytes(db, minute: hour, iface: "en1"), [0, 0], "and none on the other interface's")
     expect([estimatedFlag(db, minute: hour), estimatedFlag(db, minute: hour, iface: "en1")], [1, 0],
            "the collapsed row keeps its mark, and an hour of measured minutes stays measured")
@@ -38,6 +38,20 @@ func checkPruningKeepsEstimatedBytesExactly() {
     expect(try! Maintenance.prune(db: db, now: now, timeZone: london.calendar.timeZone), 0, "a second prune collapses nothing")
     expect(rawRows(db.path, everyRow), rowsAfter, "pruning twice changes nothing")
     expect(aggregator.totals(range), before, "and the hour reads as it did")
+}
+
+// MARK: - Pruning leaves the last 90 days alone
+
+/// Collapsed minutes cannot be had back, so none goes before its time.
+func checkPruningLeavesNinetyDays() {
+    let db = makeDatabase()
+    for (day, minutes) in [("2026-07-05", [17, 18]), ("2026-07-03", [17, 18])] {     // 89 and 91 days before
+        for m in minutes { addTraffic(db, at: "\(day)T10:\(m)", 1_000, 100) }
+    }
+    _ = try! Maintenance.prune(db: db, now: london.parseLocal("2026-10-02T12:00")!, timeZone: london.calendar.timeZone)
+    expect(rawRows(db.path, "SELECT minute, bytes_in FROM samples ORDER BY minute;"),
+           [[londonMinute("2026-07-03T10:00"), 2_000], [londonMinute("2026-07-05T10:17"), 1_000], [londonMinute("2026-07-05T10:18"), 1_000]],
+           "a day 91 days old is collapsed to its hour, and one 89 days old keeps its minutes")
 }
 
 // MARK: - Pruning keeps local hours in every zone

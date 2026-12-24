@@ -321,4 +321,3 @@ func checkMenuSaysWhenRecordingStops() {
     check(db.failingSince == nil && !menu().contains { if case .warning = $0 { return true } else { return false } },
           "and the commit takes the line away")
 }
-

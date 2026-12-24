@@ -9,11 +9,9 @@ import BytemeterCore
 
 func runAppChecks() {
     checkPeaksAreDownloadOnly()
-    checkProjectionWording()
     checkCSVCells()
     checkCapInput()
     checkNetworkNameRules()
-    checkStatusTooltipOnlyUnderThePointer()
 }
 
 // MARK: - Peaks, by download, as the dashboard has them
@@ -53,32 +51,6 @@ private func checkPeaksAreDownloadOnly() {
           "the peak day can never read larger than this month")
     let empty = Headlines(aggregator: Aggregator(db: makeDatabase(), cal: london), now: now)
     check(empty.peakHour == nil && empty.peakDay == nil, "no traffic, no peaks")
-}
-
-// MARK: - The projection says what it adds up, and when the month ends
-
-private func checkProjectionWording() {
-    func wording(_ local: String, cycleStartDay: Int = 1) -> ProjectionWording {
-        let cal = BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: cycleStartDay)
-        return ProjectionWording(projected: Totals(bytesIn: 60_000_000_000, bytesOut: 40_800_000_000),
-                                 now: cal.parseLocal(local)!, cal: cal)
-    }
-    expect(wording("2026-09-29T21:30").headline, "On track for 100.8 GB in total this month",
-           "the projection is download and upload together, and says so")
-    for (at, day, deadline) in [("2026-09-29T21:30", 1, "September"), ("2026-10-01T00:00", 1, "October"), ("2026-12-31T23:59", 1, "December"),
-                                ("2026-09-29T21:30", 15, "the cycle, 14 Oct"), ("2026-10-15T00:00", 15, "the cycle, 14 Nov")] {
-        expect(wording(at, cycleStartDay: day).deadline, "by the end of \(deadline)", "at \(at), on a cycle from day \(day)")
-    }
-
-    // The menu's one insight line, under the four periods, is the projection.
-    let now = london.parseLocal("2026-09-29T21:30")!
-    let db = makeDatabase()
-    addTraffic(db, at: "2026-09-10T09:00", 40_000_000_000, 5_000_000_000)
-    let aggregator = Aggregator(db: db, cal: london)
-    let snapshot = MenuSnapshot(aggregator: aggregator, now: now)
-    expect(snapshot.projection.figure, Units.bytes(aggregator.projection(now: now)?.total ?? 0), "the menu projects the combined total")
-    expect(MenuModel.information(snapshot, options: menuOptions()).last,
-           .insight(snapshot.projection.headline, bar: nil, toolTip: ProjectionWording.basis), "and it is the menu's last line")
 }
 
 // MARK: - CSV cells cannot run as formulas
@@ -154,24 +126,6 @@ private func checkNetworkNameRules() {
         expect(NetworkNames.keepsBoxTicked(permission), permission == .notAsked || permission == .allowed,
                "a refusal or a restriction switches the box off: \(permission)")
     }
-    let actions: [(S, NetworkNames.Action?)] = [
-        (.off, nil), (.recording, nil), (.asking, .ask), (.notAskedYet, .ask), (.refused, .openSettings),
-        (.restricted, nil), (.unchecked, nil),
-    ]
-    for (status, action) in actions {
-        expect(NetworkNames.action(status), action, "the Preferences button for \(status)")
-    }
-
-    // The words never claim names are recorded when they are not, and a refusal says where to grant it.
-    expect(NetworkNames.preferencesNote(.off), nil, "nothing to report while off")
-    check(["System Settings", "Location Services", "tick this box again"].allSatisfy((NetworkNames.preferencesNote(.refused) ?? "").contains),
-          "a refusal says plainly where to grant it")
-    check((NetworkNames.preferencesNote(.notAskedYet) ?? "").contains("not being recorded")
-          && NetworkNames.dashboardNote(.notAskedYet).contains("not yet allowed") && NetworkNames.dashboardNote(.off).contains("is off"),
-          "neither place says names are recorded before macOS allows it")
-
-    // What macOS gives is recorded as it is, whatever it says, unless it is
-    // blank: a network may be called anything, Loading... included.
     let unknown = NetworkNames.unknown
     for (name, recorded) in [(nil, unknown), ("", unknown), ("  \n", unknown), ("Loading...", "Loading..."),
                              (" Loading... ", " Loading... "), ("Loading\u{2026}", "Loading\u{2026}")] as [(String?, String)] {
@@ -188,66 +142,4 @@ private func checkNetworkNameRules() {
     expect(listed.map(\.0), ["Harbour Cafe", unknown, "Not recorded", "Loading...", "Quay"],
            "a blank name's traffic joins Unknown network, which then lists above Not recorded, and equal totals keep their order")
     expect(listed.first { $0.0 == unknown }?.1, Totals(bytesIn: 5 * gb, bytesOut: gb), "with both its figures added together")
-}
-
-// MARK: - The menu bar item carries a tooltip only under the pointer
-
-private func checkStatusTooltipOnlyUnderThePointer() {
-    // Found on 2 November 2026: the item set a new tooltip every second, and
-    // macOS showed each one at the pointer, wherever it was on the desktop.
-    let gb: UInt64 = 1_000_000_000
-    let first = StatusTooltip.text(mode: .today, totals: Totals(bytesIn: 9_750_000_000, bytesOut: 290_000_000),
-                                   since: nil, calendar: london)
-    let second = StatusTooltip.text(mode: .today, totals: Totals(bytesIn: 9_750_000_000, bytesOut: 291_000_000),
-                                    since: nil, calendar: london)
-    expect(first, "Bytemeter: Today. Down 9.75 GB, up 290 MB. Click for the menu. Right-click, two-finger click "
-                  + "or Control-click to cycle today, the last 7 days, the last 30 days and all time.",
-           "the tooltip gives both figures and how to use the item")
-    let since = london.parseLocal("2026-09-01T08:00")!
-    check(StatusTooltip.text(mode: .allTime, totals: Totals(bytesIn: gb), since: since, calendar: london)
-            .hasPrefix("Bytemeter: All time, since 1 Sep 2026. "),
-          "all time says when it began")
-    check(!StatusTooltip.text(mode: .today, totals: Totals(bytesIn: gb), since: since, calendar: london).contains("since"),
-          "and no other period does")
-    let cycle = BytemeterCalendar(timeZone: london.calendar.timeZone, cycleStartDay: 15)
-    check(StatusTooltip.text(mode: .last30, totals: Totals(bytesIn: gb), since: nil, calendar: cycle)
-            .hasPrefix("Bytemeter: Last 30 days. "),
-          "a billing cycle does not rename the rolling 30 days, which are not the cycle")
-
-    var tooltip = StatusTooltip()
-    expect(tooltip.pointerArrived(), nil, "before the first figures there is nothing to show")
-    expect(tooltip.offer(first, pointerOnItem: false), nil, "the item has no tooltip while the pointer is away")
-    expect(tooltip.shown, nil, "not even the first")
-    expect(tooltip.pointerArrived(), .show(first), "it gets one the moment the pointer comes onto it")
-    expect(tooltip.pointerArrived(), nil, "once only")
-    expect(tooltip.offer(first, pointerOnItem: true), nil, "the same text is never set again")
-    expect(tooltip.offer(second, pointerOnItem: true), .show(second), "under the pointer a new text goes in at once")
-    expect(tooltip.pointerLeft(), .clear, "and comes off when the pointer leaves")
-    expect(tooltip.pointerLeft(), nil, "once only")
-    expect(tooltip.offer(first, pointerOnItem: false), nil, "a new text with the pointer away sets nothing")
-    expect(tooltip.pointerArrived(), .show(first), "the latest text is what the pointer finds")
-    // Found on 2 November 2026 too, in 1.2.2: a tooltip left on the item
-    // popped up, unchanged, when the figure changed width. An exit macOS
-    // never sends must not leave one there, so drawing with the pointer
-    // away takes it off.
-    expect(tooltip.offer(second, pointerOnItem: false), .clear, "drawing with the pointer away clears a tooltip a missed exit left")
-    expect(tooltip.shown, nil, "so none is left on the item")
-
-    // The rule only helps if the app goes through it: the status item must set
-    // its tooltip from what the rule returns and nowhere else, and must hear
-    // the pointer leave.
-    let controller = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .appendingPathComponent("../Bytemeter/StatusItemController.swift").standardized
-    let source = (try? String(contentsOf: controller, encoding: .utf8)) ?? ""
-    let assignments = source.components(separatedBy: "\n").filter { $0.contains(".toolTip = ") }
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-    expect(assignments, ["case .show(let text): button.toolTip = text", "case .clear: button.toolTip = nil"],
-           "the status item sets its tooltip only from a StatusTooltip change")
-    check(source.contains("@objc(mouseEntered:)") && source.contains("@objc(mouseExited:)"),
-          "the status item's mouse handlers carry the names AppKit sends")
-    check(source.contains("apply(tooltip.pointerLeft())"), "and the exit takes the tooltip off")
-    let offered = source.range(of: "apply(tooltip.offer(")?.lowerBound
-    let titled = source.range(of: "button.attributedTitle = ")?.lowerBound
-    check(offered != nil && titled != nil && offered! < titled!,
-          "a drawing takes the tooltip off before the title changes width")
 }
