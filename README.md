@@ -46,12 +46,9 @@ Both routes need macOS 13.5 or later and the Xcode Command Line Tools (`xcode-se
 
 ### A total in the menu bar, and a short menu
 
-<table>
-<tr>
-<td width="40%" valign="top">
-<img src="docs/screenshots/menu-totals.png" alt="The Bytemeter menu: Data used, then today, the last 7 days, the last 30 days and all time, each with its download and today ticked, the month-end projection, Top Apps Today, Open Dashboard, Preferences and Quit" width="100%">
-</td>
-<td valign="top">
+<p align="center">
+  <img src="docs/screenshots/menu-totals.png" alt="The Bytemeter menu: Data used, then today, the last 7 days, the last 30 days and all time, each with its download and today ticked, the month-end projection, Top Apps Today, Open Dashboard, Preferences and Quit" width="340">
+</p>
 
 - **One figure, always in view.** Today, the last 7 days, the last 30 days or all time, the same four as [Tokenmeter](https://github.com/Adi-debug-source/tokenmeter). Click its row in the menu, or right-click the figure to step through them. A live speed can sit beside it.
 - **Four totals, read in a glance.** Each row has one figure, its download, worked out from the same rows as the dashboard, so no two figures can disagree. This week, this month, upload, the averages and the rest are on the dashboard.
@@ -60,10 +57,6 @@ Both routes need macOS 13.5 or later and the Xcode Command Line Tools (`xcode-se
 - **Top Apps Today.** The apps that downloaded the most today, under plain names, sampled with `nettop`, one click deeper.
 
 The digits are monospaced, so the menu bar item does not jitter as the figure changes.
-
-</td>
-</tr>
-</table>
 
 ### A dashboard that is one file
 
