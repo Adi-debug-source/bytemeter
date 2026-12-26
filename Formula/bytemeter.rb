@@ -1,8 +1,8 @@
 class Bytemeter < Formula
   desc "Menu bar app that counts every byte your Mac sends and receives"
   homepage "https://github.com/Adi-debug-source/bytemeter"
-  url "https://github.com/Adi-debug-source/bytemeter/archive/refs/tags/v1.5.1.tar.gz"
-  sha256 "1056a40ff0f64be607d5852e51a3216fc843bc779dd5dc0f5624a5b97057fd03"
+  url "https://github.com/Adi-debug-source/bytemeter/archive/refs/tags/v1.5.2.tar.gz"
+  sha256 "d638e635062a9b56e01dc29b04ad5ff14aae7b13d49bb309beb723ab801cdc51"
   license "MIT"
 
   depends_on macos: :ventura
