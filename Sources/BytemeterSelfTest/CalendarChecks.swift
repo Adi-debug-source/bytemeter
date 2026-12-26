@@ -67,11 +67,6 @@ func checkSkippedMidnightsKeepEachDay() {
     let cycle6 = BytemeterCalendar(timeZone: TimeZone(identifier: "America/Santiago")!, cycleStartDay: 6)
     expect(cycle6.endOfCycle(santiago.parseLocal("2026-09-15T12:00")!), santiago.parseLocal("2026-10-06T00:00")!,
            "a cycle that begins on a skipped midnight ends at the next cycle's real midnight")
-    let peakDB = makeDatabase()
-    peakDB.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: santiago.parseLocal("2026-09-06T10:00")!),
-                                   iface: "en0", bytesIn: 5_000_000, bytesOut: 0)], ssid: ssidPlaceholder, idle: false)
-    expect(Aggregator(db: peakDB, cal: cycle6).peakDownloadDayThisCycle(now: santiago.parseLocal("2026-09-07T00:30")!)?.label,
-           "6 Sep", "the cycle's first day still counts when it began on a skipped midnight")
 }
 
 // MARK: - Hours on a clock change day

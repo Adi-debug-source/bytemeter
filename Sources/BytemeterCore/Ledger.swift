@@ -102,19 +102,6 @@ public struct IngestOutcome {
     public let baselines: [String: RawCounter]
 }
 
-/// The minutes one past spread covered, worked back out from its event.
-public struct SpreadWindow: Equatable {
-    public let iface: String
-    public let firstMinute: Int64
-    public let lastMinute: Int64
-
-    public init(iface: String, firstMinute: Int64, lastMinute: Int64) {
-        self.iface = iface
-        self.firstMinute = firstMinute
-        self.lastMinute = lastMinute
-    }
-}
-
 public enum Ledger {
 
     /// Anything longer than this between two readings counts as a gap worth
@@ -478,7 +465,7 @@ public enum Ledger {
     /// seconds, the bytes each way and the minutes they were spread across.
     /// Nil rather than a guess unless the text is exactly what `spreadDetail`
     /// writes, with a gap that is not negative and a minute count a spread
-    /// can have. The one reader, for the migration and the dashboard alike.
+    /// can have. The dashboard reads it.
     static func readSpreadDetail(_ detail: String)
         -> (iface: String, elapsed: Int64, deltaIn: UInt64, deltaOut: UInt64, parts: Int64)? {
         let words = detail.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
@@ -492,20 +479,6 @@ public enum Ledger {
                            deltaOut: deltaOut, parts: parts) == detail
         else { return nil }
         return (words[0], elapsed, deltaIn, deltaOut, parts)
-    }
-
-    /// The minutes a past spread covered, from its event's timestamp and text.
-    ///
-    /// A spread event fires at the wake moment and covers the `parts` minutes
-    /// ending with that one. Returns nil rather than guessing if the text is
-    /// not exactly what `spreadDetail` writes, or if its minute count does not
-    /// agree with its own duration, which it always does for a real event.
-    public static func spreadWindow(eventTs: Int64, detail: String) -> SpreadWindow? {
-        guard let spread = readSpreadDetail(detail) else { return nil }
-        let wakeMinute = floorDiv(eventTs, 60)
-        let (start, overflow) = eventTs.subtractingReportingOverflow(spread.elapsed)
-        guard !overflow, wakeMinute - floorDiv(start, 60) == spread.parts else { return nil }
-        return SpreadWindow(iface: spread.iface, firstMinute: wakeMinute - spread.parts + 1, lastMinute: wakeMinute)
     }
 
     /// Integer division that floors towards negative infinity, so pre 1970

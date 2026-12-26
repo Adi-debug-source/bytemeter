@@ -639,15 +639,3 @@ func checkTopTalkersWhileAway() {
     expect(talkers.map { "\($0.name) \($0.totals.bytesIn) \($0.totals.bytesOut)" }, ["Backup 200 2", "Safari 20 0"],
            "only wholly idle minutes count, so the app busiest with someone there comes second")
 }
-
-// MARK: - The busiest day, from the rows the dashboard shares between its views
-
-func checkBusiestDayReachesTheFirstOfALongMonth() {
-    let db = makeDatabase()
-    addTraffic(db, at: "2026-10-01T00:00", 9_000, 900)
-    addTraffic(db, at: "2026-10-20T10:00", 5_000, 500)
-    let aggregator = Aggregator(db: db, cal: london)
-    let now = london.parseLocal("2026-10-31T23:50")!
-    let shared = aggregator.fetchMinutes(london.rollingDays(36, now: now))
-    expect(Headlines(aggregator: aggregator, now: now, from: shared).peakDay?.label, "1 Oct", "the 1st counts on the 31st")
-}

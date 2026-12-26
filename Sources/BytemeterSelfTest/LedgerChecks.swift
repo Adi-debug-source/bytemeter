@@ -101,18 +101,6 @@ func checkOnlySpreadRowsAreEstimated() {
                               previous: previous, now: 600 + 3_600, reason: .sleep, bootTime: nil)
     check(!slept.buckets.isEmpty && slept.buckets.allSatisfy(\.estimated), "every spread row is marked estimated")
 
-    // The event the spread writes must lead back to exactly the minutes it filled.
-    let window = slept.events.first.flatMap { Ledger.spreadWindow(eventTs: $0.ts, detail: $0.detail) }
-    expect(window, SpreadWindow(iface: "en0", firstMinute: 11, lastMinute: 70),
-           "a spread event reads back to the minutes it covered")
-    expect(window?.firstMinute, slept.buckets.first?.minute, "the read back window starts at the first spread row")
-    expect(window?.lastMinute, slept.buckets.last?.minute, "the read back window ends at the wake minute")
-    expect(Ledger.spreadWindow(eventTs: 4_200, detail: "en0 gap of lots. Spread somehow."), nil,
-           "an unreadable spread event gives no window rather than a guess")
-    expect(Ledger.spreadWindow(eventTs: 4_200,
-                               detail: "en0 gap of 3600 seconds. 5 in and 5 out spread evenly across 9 minutes."), nil,
-           "a spread event whose minutes disagree with its own duration gives no window")
-
     let tooLong = Ledger.ingest(readings: [reading("en0", 2_000, 200)], previous: previous,
                                 now: 600 + (Ledger.maxSpreadMinutes + 10) * 60,
                                 reason: .sleep, bootTime: nil)
@@ -422,9 +410,6 @@ func checkCounterSourceIsPerReading() {
     }
     expect(survived, 20_000, "twenty thousand awkward readings, extremes included, and not one traps")
     expect(timeWentBack, 0, "and not one saves a baseline time earlier than the last")
-    check(Ledger.spreadWindow(eventTs: Int64.min,
-                              detail: "en0 gap of 9223372036854775807 seconds. 1 in and 1 out spread evenly across 2 minutes.") == nil,
-          "a spread event whose times overflow gives no window rather than a trap")
 }
 
 // MARK: - A clock that stays wrong books nothing in the past

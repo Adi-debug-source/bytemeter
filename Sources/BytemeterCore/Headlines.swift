@@ -19,21 +19,16 @@ public struct Headlines {
     public let projected: Totals?
     /// The projection worded once, for the menu and the dashboard alike.
     public let projection: ProjectionWording
-    /// The hour today and the day this month or cycle with the most
-    /// downloaded, or nil before there is any. Download only, like every
-    /// headline figure, so the peak day can never read larger than the month
-    /// printed above it.
+    /// The hour today with the most downloaded, or nil before there is any.
+    /// Download only, like every headline figure.
     public let peakHour: (hour: Int, totals: Totals)?
-    public let peakDay: LabelledTotals?
 
     /// `now` is the moment the figures describe: the clock for the real app,
     /// or a fixed moment for a page drawn as of a time, a demo or a test.
     ///
-    /// The dashboard, which shows today's hours and reads the last five
-    /// weeks of minute rows anyway, passes both in: `hourlyToday` is
-    /// `hourly(day: now, now: now)`, and the peak day reads its rows from
-    /// `fetched`. Without them, each is worked out here.
-    public init(aggregator: Aggregator, now: Date, hourlyToday: [Totals]? = nil, from fetched: FetchedMinutes? = nil) {
+    /// The dashboard, which shows today's hours anyway, passes them in:
+    /// `hourlyToday` is `hourly(day: now, now: now)`.
+    public init(aggregator: Aggregator, now: Date, hourlyToday: [Totals]? = nil) {
         let cal = aggregator.cal
         today = aggregator.totals(cal.today(now))
         yesterday = aggregator.totals(cal.yesterday(now))
@@ -49,7 +44,6 @@ public struct Headlines {
         } else {
             peakHour = aggregator.peakDownloadHourToday(now: now)
         }
-        peakDay = aggregator.peakDownloadDayThisCycle(now: now, from: fetched)
     }
 
     /// The figure the menu bar shows in `mode`, with the start date its

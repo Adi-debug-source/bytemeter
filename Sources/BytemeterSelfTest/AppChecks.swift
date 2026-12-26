@@ -1,56 +1,29 @@
 import Foundation
 import BytemeterCore
 
-// Checks for the rules the macOS app layer takes from the engine: the menu's
-// peaks and projection, the CSV export's cells, the cap typed into
+// Checks for the rules the macOS app layer takes from the engine: the
+// busiest hour, the CSV export's cells, the cap typed into
 // Preferences, and when a Wi-Fi network name may be read. Each one was found
 // wrong by a review on 2 October 2026, and each check below fails if its fix
 // is undone. The menu bar tooltip, last, was found wrong on 2 November 2026.
 
 func runAppChecks() {
-    checkPeaksAreDownloadOnly()
+    checkBusiestHourIsByDownload()
     checkCSVCells()
     checkCapInput()
     checkNetworkNameRules()
 }
 
-// MARK: - Peaks, by download, as the dashboard has them
+// MARK: - The busiest hour, by download
 
-private func checkPeaksAreDownloadOnly() {
-    // As of 29 September at 21:30. The heaviest download day and hour are not
-    // the heaviest combined ones, so a peak picked or printed by download plus
-    // upload shows up as the wrong day, the wrong hour or the wrong figure.
+private func checkBusiestHourIsByDownload() {
     let now = london.parseLocal("2026-09-29T21:30")!
     let db = makeDatabase()
-    addTraffic(db, at: "2026-09-26T12:00", 5_000_000_000, 100_000_000)     // most downloaded
-    addTraffic(db, at: "2026-09-27T12:00", 3_000_000_000, 4_000_000_000)   // most in total
+    let aggregator = Aggregator(db: db, cal: london)
+    check(aggregator.peakDownloadHourToday(now: now) == nil, "no traffic, no busiest hour")
     addTraffic(db, at: "2026-09-29T10:15", 900_000_000, 50_000_000)        // most downloaded today
     addTraffic(db, at: "2026-09-29T14:15", 200_000_000, 2_000_000_000)     // most in total today
-
-    let aggregator = Aggregator(db: db, cal: london)
-    // The heaviest day this month and hour today by download plus upload.
-    // Nothing in the app picks by the total, so it is worked out here.
-    func peaksByTotal() -> (day: String?, hour: Int?) {
-        let days = aggregator.daily(lastDays: london.daysBetween(london.startOfCycle(now), now) + 1, now: now)
-        let day = days.max { $0.totals.total < $1.totals.total }
-        let hour = aggregator.hourly(day: now, now: now).enumerated().max { $0.element.total < $1.element.total }
-        return (day?.label, hour?.offset)
-    }
-    let byTotal = peaksByTotal()
-    check(byTotal.day != aggregator.peakDownloadDayThisCycle(now: now)?.label
-          && byTotal.hour != aggregator.peakDownloadHourToday(now: now)?.hour,
-          "the peak data really does tell download apart from download plus upload")
     expect(aggregator.peakDownloadHourToday(now: now)?.hour, 10, "the dashboard's busiest hour is picked by download")
-    expect(aggregator.peakDownloadDayThisCycle(now: now)?.label, "26 Sep", "the peak day is picked by download")
-
-    // The menu no longer shows the peaks; the dashboard's busiest hour is
-    // picked by the same rule, and the peak day still reads from Headlines.
-    let headlines = Headlines(aggregator: aggregator, now: now)
-    expect(headlines.peakDay?.label, "26 Sep", "the headlines' peak day is picked by download")
-    check((headlines.peakDay?.totals.bytesIn ?? .max) <= headlines.thisMonth.bytesIn,
-          "the peak day can never read larger than this month")
-    let empty = Headlines(aggregator: Aggregator(db: makeDatabase(), cal: london), now: now)
-    check(empty.peakHour == nil && empty.peakDay == nil, "no traffic, no peaks")
 }
 
 // MARK: - CSV cells cannot run as formulas

@@ -63,9 +63,8 @@ public struct DashboardData {
 
     /// Download and upload together, worded as the menu words it.
     let projection: ProjectionWording
-    /// Both by download, as the menu has them.
+    /// By download.
     let peakHour: (hour: Int, totals: Totals)?
-    let peakDay: LabelledTotals?
 
     let ssidCapture: Bool
     /// Where recording network names stands, for the "Per network" note.
@@ -91,7 +90,7 @@ public struct DashboardData {
         let hoursToday = aggregator.hourly(day: now, now: now, from: minutes)
 
         // The same figures the menu and the menu bar show, from one place.
-        let headlines = Headlines(aggregator: aggregator, now: now, hourlyToday: hoursToday, from: minutes)
+        let headlines = Headlines(aggregator: aggregator, now: now, hourlyToday: hoursToday)
         today = headlines.today
         yesterday = headlines.yesterday
         yesterdaySoFar = aggregator.totals(cal.yesterdayUntil(now))
@@ -123,7 +122,6 @@ public struct DashboardData {
 
         projection = headlines.projection
         peakHour = headlines.peakHour
-        peakDay = headlines.peakDay
 
         ssidCapture = options.ssidCapture
         interfaceNames = options.interfaceNames

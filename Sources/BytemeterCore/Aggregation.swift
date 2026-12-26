@@ -521,17 +521,6 @@ public struct Aggregator {
         return (best.offset, best.element)
     }
 
-    /// The day so far this month, or this billing cycle, with the most downloaded.
-    public func peakDownloadDayThisCycle(now: Date, from fetched: FetchedMinutes? = nil) -> LabelledTotals? {
-        // Calendar days, counted noon to noon, so a cycle that began on a
-        // skipped midnight (01:00) still counts its first day.
-        let days = max(1, cal.daysBetween(cal.startOfCycle(now), now) + 1)
-        let series = daily(lastDays: days, now: now, from: fetched)
-        guard let best = series.max(by: { $0.totals.bytesIn < $1.totals.bytesIn }),
-              best.totals.bytesIn > 0 else { return nil }
-        return best
-    }
-
     // MARK: - Helpers
 
     private func divide(_ totals: Totals, by divisor: Double) -> Totals {

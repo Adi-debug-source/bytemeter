@@ -34,7 +34,6 @@ let everyCheck: [() -> Void] = [
     checkTopTalkersRankByTotal,
     checkOnlySpreadRowsAreEstimated,
     checkMeasuredBytesNeverClearTheMark,
-    checkVersion2MarksOnlySpreadRows,
     checkVersion3KeepsEveryFigure,
     checkVersion4DropsTheMinuteIndexes,
     checkPruningKeepsEstimatedBytesExactly,
@@ -72,7 +71,6 @@ let everyCheck: [() -> Void] = [
     checkCapLevelWarnsFromEightyPercent,
     checkMenuSaysWhenRecordingStops,
     checkTopTalkersWhileAway,
-    checkBusiestDayReachesTheFirstOfALongMonth,
     runAppChecks,
     runDashboardChecks,
 ]
