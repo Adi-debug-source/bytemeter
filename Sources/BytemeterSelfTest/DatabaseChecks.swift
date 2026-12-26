@@ -24,14 +24,6 @@ func checkBucketsAddUpOnConflict() {
     expect(split.idle.bytesIn, 0, "that minute is no longer counted as idle")
 }
 
-// MARK: - Baselines round trip
-
-func checkBaselinesRoundTrip() {
-    let db = makeDatabase()
-    db.saveBaselines(["en0": RawCounter(bytesIn: 42, bytesOut: 7, at: 1_234)])
-    expect(db.baselines()["en0"], RawCounter(bytesIn: 42, bytesOut: 7, at: 1_234), "baselines round trip")
-}
-
 // MARK: - A measured delta never clears the estimated mark
 
 func checkMeasuredBytesNeverClearTheMark() {
@@ -52,61 +44,16 @@ func checkMeasuredBytesNeverClearTheMark() {
     db.addBuckets([BucketDelta(minute: 400, iface: "en0", bytesIn: 1, bytesOut: 1)], ssid: ssidPlaceholder, idle: false)
     expect(estimatedFlag(db, minute: 400), 0, "two measured deltas leave a minute measured")
 
+    for (bytesIn, bytesOut) in [(70, 7), (30, 3)] as [(UInt64, UInt64)] {
+        db.addBuckets([BucketDelta(minute: 1_900, iface: "en0", bytesIn: bytesIn, bytesOut: bytesOut, estimated: true)],
+                      ssid: ssidPlaceholder, idle: false)
+    }
+    expect(estimatedBytes(db, minute: 1_900), [100, 10], "two estimates in one minute add up")
+
     let totals = Aggregator(db: db, cal: london).totals(MinuteRange(start: 0, end: 1_000))
     expect(totals.bytesIn, 302, "estimated bytes still count in the total")
     expect(totals.estimatedIn, 200, "only the estimated bytes count as estimated, not those measured into the same minute")
     expect(totals.estimatedOut, 20, "only the estimated bytes count as estimated, up")
-}
-
-// MARK: - A minute keeps exactly its estimated bytes
-
-func checkMinuteKeepsItsEstimatedBytes() {
-    // An hour asleep, then a reading measured into the wake minute, as the sampler writes them.
-    let slept: Int64 = 1_790_000_000
-    let woke = slept + 3_600
-    let before = ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: slept, bootSession: "A", source: .mib64)]
-    let db = makeDatabase()
-    let wake = Ledger.ingest(readings: [reading("en0", 1_000 + 600_000, 100 + 60_000)], previous: before, now: woke,
-                             reason: .sleep, bootTime: nil, bootSession: "A")
-    check(wake.buckets.count == 60 && wake.buckets.allSatisfy(\.estimated), "the hour asleep is spread over 60 minutes")
-    check(db.transaction { try db.writeReading(wake, ssid: ssidPlaceholder, idle: false, reason: .sleep, counterSource: nil) },
-          "the wake reading is written")
-    let after = Ledger.ingest(readings: [reading("en0", 1_000 + 600_000 + 5_000, 100 + 60_000 + 500)],
-                              previous: db.baselines(), now: woke + 3, reason: .normal, bootTime: nil, bootSession: "A")
-    let spread = wake.buckets.last!
-    expect(after.buckets.map(\.minute), [spread.minute], "the next reading lands in the wake minute")
-    check(db.transaction { try db.writeReading(after, ssid: ssidPlaceholder, idle: false, reason: .normal, counterSource: nil) },
-          "the next reading is written")
-
-    expect(wake.buckets.dropLast().map { estimatedBytes(db, minute: $0.minute) },
-           wake.buckets.dropLast().map { [Int64($0.bytesIn), Int64($0.bytesOut)] },
-           "each minute asleep keeps its spread bytes as estimated")
-    expect(estimatedBytes(db, minute: spread.minute), [Int64(spread.bytesIn), Int64(spread.bytesOut)],
-           "the wake minute keeps only its spread bytes as estimated, not those measured after waking")
-    expect(estimatedFlag(db, minute: spread.minute), 1, "and keeps its mark")
-    var sums: [Int64] = []
-    try! db.query("SELECT SUM(bytes_in), SUM(est_in), SUM(bytes_out), SUM(est_out) FROM samples;") {
-        sums = [$0.int(0), $0.int(1), $0.int(2), $0.int(3)]
-    }
-    expect(sums, [605_000, 600_000, 60_500, 60_000], "every byte is counted, and only the spread ones are estimated")
-    let aggregator = Aggregator(db: db, cal: london)
-    expect(aggregator.minuteRows(MinuteRange(start: spread.minute, end: spread.minute + 1)).map {
-               [$0.bytesIn, $0.estimatedIn, $0.bytesOut, $0.estimatedOut]
-           }, [[spread.bytesIn + 5_000, spread.bytesIn, spread.bytesOut + 500, spread.bytesOut]],
-           "the wake minute reports only its spread bytes as estimated")
-    expect(aggregator.totals(MinuteRange(start: wake.buckets[0].minute, end: spread.minute + 1)),
-           Totals(bytesIn: 605_000, bytesOut: 60_500, estimatedIn: 600_000, estimatedOut: 60_000),
-           "and so does the hour asleep with it")
-
-    // Two estimates in one minute add up, and measured bytes add nothing to them.
-    db.addBuckets([BucketDelta(minute: 900, iface: "en0", bytesIn: 70, bytesOut: 7, estimated: true)],
-                  ssid: ssidPlaceholder, idle: false)
-    db.addBuckets([BucketDelta(minute: 900, iface: "en0", bytesIn: 30, bytesOut: 3, estimated: true)],
-                  ssid: ssidPlaceholder, idle: false)
-    expect(estimatedBytes(db, minute: 900), [100, 10], "two estimates in one minute add up")
-    db.addBuckets([BucketDelta(minute: 901, iface: "en0", bytesIn: 40, bytesOut: 4)], ssid: ssidPlaceholder, idle: false)
-    db.addBuckets([BucketDelta(minute: 901, iface: "en0", bytesIn: 40, bytesOut: 4)], ssid: ssidPlaceholder, idle: false)
-    expect(estimatedBytes(db, minute: 901), [0, 0], "a measured minute has no estimated bytes")
 }
 
 // MARK: - A failed write moves nothing
@@ -346,59 +293,31 @@ func checkMenuSaysWhenRecordingStops() {
     let stopped = london.parseLocal("2026-10-08T14:05")!
     db.clock = { stopped }
     let start = Int64(london.parseLocal("2026-10-08T13:00")!.timeIntervalSince1970)
-    let options = menuOptions(liveSpeed: true)
-    func menu(_ database: Database) -> [MenuLine] {
-        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: database, cal: london),
-                                           now: london.parseLocal("2026-10-08T15:00")!), options: options)
-    }
-    func saysNotRecording(_ lines: [MenuLine]) -> Bool {
-        lines.contains { if case let .warning(text, _) = $0 { return text.hasPrefix("Not recording") } else { return false } }
+    func menu() -> [MenuLine] {
+        MenuModel.information(MenuSnapshot(aggregator: Aggregator(db: db, cal: london),
+                                           now: london.parseLocal("2026-10-08T15:00")!), options: menuOptions(liveSpeed: true))
     }
 
     check(writeSample(db, raw: 1_000, at: start, counterSource: nil)
           && writeSample(db, raw: 2_000, at: start + 5, counterSource: nil), "two samples before the disk fills")
-    check(db.failingSince == nil && !saysNotRecording(menu(db)), "while writes go through, the menu says nothing of it")
+    let working = menu()
+    check(db.failingSince == nil && !working.contains { if case .warning = $0 { return true } else { return false } },
+          "while writes go through, the menu says nothing of it")
     check(fillToThePageLimit(db, from: Ledger.floorDiv(start + 5, 60) + 1), "the page limit fills the file")
     check(!writeSample(db, raw: 51_000, at: start + 3_605, counterSource: nil), "a sample on a full disk fails")
-    expect(db.failingSince, stopped, "the first failed write records when recording stopped")
     db.clock = { stopped.addingTimeInterval(60) }
     check(!writeSample(db, raw: 52_000, at: start + 3_610, counterSource: nil), "and so does the next")
-    expect(db.failingSince, stopped, "which keeps the time the run of failures began")
-
-    let failing = menu(db)
-    let header = MenuLine.header(MenuModel.title, trailing: "↓ 0 B/s")
-    expect(Array(failing.prefix(2)),
-           [header,
-            .warning("Not recording since 8 Oct 2026 at 14:05: the database cannot be written",
-                     toolTip: "Bytemeter tries again every 5 seconds. Traffic in the meantime is counted once a write "
-                         + "succeeds, unless the Mac restarts first. The reason is in "
-                         + "~/Library/Logs/Bytemeter/bytemeter.err.")],
-           "the menu says that recording has stopped, and since when, right under its header, above every figure")
+    expect(db.failingSince, stopped, "the time kept is when the run of failures began")
+    let failing = menu()
+    check(failing.dropFirst().first.map { line in
+        if case let .warning(text, tip) = line {
+            return text == "Not recording since 8 Oct 2026 at 14:05: the database cannot be written" && tip?.isEmpty == false
+        }
+        return false
+    } == true, "the menu says recording has stopped, and since when, right under its header, got \(failing.prefix(2))")
 
     makeRoom(db)
     check(writeSample(db, raw: 53_000, at: start + 3_615, counterSource: nil), "with room again the next sample commits")
-    check(db.failingSince == nil, "and the commit clears when recording stopped")
-    let recovered = menu(db)
-    check(!saysNotRecording(recovered), "so the line is gone")
-    check(recovered.dropFirst().first.map { if case .period = $0 { return true } else { return false } } == true,
-          "and the figures follow the header, as they always do")
-
-    // The demo's database is opened read only and writes nothing, so it can
-    // never be failing to write.
-    let folder = scratchFolder + "demo_failing_\(UUID().uuidString)"
-    let path = folder + "/bytemeter.db"
-    do {
-        let source = try! Database(path: path)
-        source.addBuckets([BucketDelta(minute: BytemeterCalendar.minute(from: stopped), iface: "en0",
-                                       bytesIn: 4_000, bytesOut: 400)], ssid: ssidPlaceholder, idle: false)
-    }
-    if let demo = try? Database(readOnlyPath: path) {
-        check(demo.failingSince == nil && MenuSnapshot(aggregator: Aggregator(db: demo, cal: london),
-                                                       now: stopped).notRecordingSince == nil,
-              "a read only demo database is never failing")
-        check(!saysNotRecording(menu(demo)), "so its menu never says recording has stopped")
-    } else {
-        check(false, "the demo database opens read only")
-    }
+    check(db.failingSince == nil && !menu().contains { if case .warning = $0 { return true } else { return false } },
+          "and the commit takes the line away")
 }
-

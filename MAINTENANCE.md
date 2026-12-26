@@ -72,7 +72,7 @@ Short on purpose: Data used, four period rows, one line about the month, Top App
 - **The periods are Today, Last 7 days, Last 30 days and All time**, Tokenmeter's four, for the rows and the right-click cycle alike. `StatusMode(saved:)` maps the week and month that 1.3.1 and earlier saved to the last 7 and 30 days.
 - **The cap's colours** are decided in the engine (`CapLevel`) and drawn in `MenuRows`, where `amber` and `red` each hold a light and a dark value that read at better than 5 to 1 on the menu bar. The colour is never the only sign: red is bold too, and the tooltip, which VoiceOver reads, gives the percentage.
 - **Plain process names** live in `ProcessNames`, in the engine. A name goes in only if it is true for every app behind the process: the WebKit networking process serves Mail too, so it is 'Web content (WebKit)', not Safari. Anything not listed keeps its own name.
-- **The menu is pinned by the self-test through `MenuModel`**, without opening a menu: four rows, one ticked, download only, the warning row only when it should be, the cap line in place of the projection, no submenu while sampling is off.
+- **The menu's figures are checked through `MenuModel`**, without opening a menu: the cap line in place of the projection, the warning when recording stops, the apps by download. Its wording and layout are not checked: after a change, open it and look.
 
 ## Measuring
 
