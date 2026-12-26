@@ -2,11 +2,13 @@
 
 ## 1.5.2, 26 December 2026
 
-For anyone sending a change. Nothing in the app itself is different, no figure changes, and the self-test runs the same 1,389 checks as 1.5.1.
+Housekeeping. Nothing in the app itself is different and no figure changes.
 
 - The contributing guide says what a change is judged on: the least code that does the job, every line explained, and no test removed or loosened to get a pass.
 - A pull request opens with a short form: what it fixes or adds, how it was tested, and which tests changed and why.
-- CI tests a pull request once, where it ran the same test twice.
+- CI tests a pull request once, where it ran the same test twice. The security scan of the Swift code, which takes 15 minutes or more, runs once a week instead of on every change.
+- The self-test keeps the checks that guard the count, the database, privacy and the figures: 809, down from 1,389. The rest repeated each other or held wording and layout in place.
+- Two averages that nothing showed are gone from the engine.
 
 ## 1.5.1, 22 December 2026
 

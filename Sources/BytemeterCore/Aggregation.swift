@@ -406,26 +406,6 @@ public struct Aggregator {
         return BytemeterCalendar.date(fromMinute: first)
     }
 
-    /// Average per hour so far today, over the hours counted: since midnight,
-    /// or since counting began if that was later today. Not a flat 24, so the
-    /// figure means something at 09:00 as well as at 23:00. A caller that
-    /// already holds today's total passes it in as `known`, rather than have
-    /// the same rows summed twice; so do the two functions below.
-    public func averagePerHourToday(now: Date, totals known: Totals? = nil) -> Totals {
-        let elapsed = max(1.0, now.timeIntervalSince(countingStart(from: cal.startOfDay(now), now: now)) / 3600.0)
-        return divide(known ?? totals(cal.today(now)), by: elapsed)
-    }
-
-    /// Average per day over a range ending now, such as this week or this
-    /// month, over the days counted: from the range's start, or from when
-    /// counting began if that was later.
-    public func averagePerDay(_ range: MinuteRange, now: Date, totals known: Totals? = nil) -> Totals {
-        let start = BytemeterCalendar.minute(from: countingStart(from: BytemeterCalendar.date(fromMinute: range.start),
-                                                                 now: now))
-        let days = max(1.0, Double(max(0, range.end - start)) / (60.0 * 24.0))
-        return divide(known ?? totals(range), by: days)
-    }
-
     /// Where this cycle lands if the rest of it goes on as it has, or nil
     /// when it is too early to say. The menu and the dashboard both use this
     /// one function. There are three cases:

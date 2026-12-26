@@ -100,28 +100,10 @@ func checkAveragesCountFromWhenCountingBegan() {
     // The start of a month: counting began at 10:00 on 28 August, asked at 12:00 on the 29th.
     let (month, monthNow) = steady("2026-08-28T10:00", "2026-08-29T12:00")
     let began = london.parseLocal("2026-08-28T10:00")!
-    near(month.averagePerDay(london.thisCycle(monthNow), now: monthNow).bytesIn, 1_440 * Double(megabyte),
-         "per day this month counts the days since counting began")
-    near(month.averagePerDay(london.thisCycle(monthNow), now: monthNow).bytesIn, Double(month.allTime(now: monthNow).perDay.bytesIn),
-         "so in the first month it agrees with per day, all time")
     let soFar = Double(month.totals(london.thisCycle(monthNow)).bytesIn)
     let runway = london.endOfCycle(monthNow).timeIntervalSince(began) / monthNow.timeIntervalSince(began)
     near(month.projection(now: monthNow)?.bytesIn ?? 0, soFar * runway,
          "the projection runs the rate since counting began to the end of the month")
-
-    // The start of a week: counting began at 09:00 on Wednesday 30 September, asked at 21:00 on Friday 2 October.
-    let (week, weekNow) = steady("2026-09-30T09:00", "2026-10-02T21:00")
-    near(week.averagePerDay(london.thisWeek(weekNow), now: weekNow).bytesIn, 1_440 * Double(megabyte),
-         "per day this week counts the days since counting began, not since Monday")
-    near(week.averagePerDay(london.thisCycle(weekNow), now: weekNow).bytesIn, 1_440 * Double(megabyte),
-         "per day this month still counts from the 1st when counting began in September")
-    near(week.averagePerHourToday(now: weekNow).bytesIn, 60 * Double(megabyte),
-         "per hour today counts from midnight when counting began before today")
-
-    // The start of a day: counting began at 14:00, asked at 16:00.
-    let (day, dayNow) = steady("2026-10-02T14:00", "2026-10-02T16:00")
-    near(day.averagePerHourToday(now: dayNow).bytesIn, 60 * Double(megabyte),
-         "per hour today counts the hours since counting began, not since midnight")
 
     // The menu and the dashboard word the same projection.
     let snapshot = MenuSnapshot(aggregator: month, now: monthNow)
