@@ -1,7 +1,10 @@
 name: test
 
 on:
+  # main only: a pull request's branch is tested by the line below, and a
+  # second copy of the same run waits for a second Mac.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -53,7 +56,7 @@ jobs:
         # The command a release and the Homebrew formula both build with, run
         # in a fresh clone of the commit under test, so no untracked file and
         # none of the build output from the steps above can help it. This
-        # proves on every push that the repository alone can produce the app,
+        # proves on every run that the repository alone can produce the app,
         # not only the binary.
         run: |
           git clone --quiet --no-checkout . "$RUNNER_TEMP/clone"
