@@ -6,6 +6,7 @@ For anyone sending a change. Nothing in the app itself is different, no figure c
 
 - The contributing guide says what a change is judged on: the least code that does the job, every line explained, and no test removed or loosened to get a pass.
 - A pull request opens with a short form: what it fixes or adds, how it was tested, and which tests changed and why.
+- CI tests a pull request once, where it ran the same test twice.
 
 ## 1.5.1, 22 December 2026
 
