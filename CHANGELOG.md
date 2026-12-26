@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2, 26 December 2026
+
+For anyone sending a change. Nothing in the app itself is different, no figure changes, and the self-test runs the same 1,389 checks as 1.5.1.
+
+- The contributing guide says what a change is judged on: the least code that does the job, every line explained, and no test removed or loosened to get a pass.
+- A pull request opens with a short form: what it fixes or adds, how it was tested, and which tests changed and why.
+
 ## 1.5.1, 22 December 2026
 
 One fix, for a Wi-Fi network with an unlucky name. The self-test runs the same 1,389 checks as 1.5.0, eight of them corrected.
