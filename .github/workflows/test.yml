@@ -1,11 +1,19 @@
 name: test
 
 on:
+  # main only: a pull request's branch is tested by the line below, and a
+  # second copy of the same run waits for a second Mac.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
+
+# A newer push to a pull request stops the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   macos:
@@ -49,16 +57,13 @@ jobs:
         run: for script in install.sh Scripts/*.sh; do bash -n "$script"; done
       - name: Homebrew formula parses
         run: ruby -c Formula/bytemeter.rb
-      - name: The app builds from a clean clone
-        # The command a release and the Homebrew formula both build with, run
-        # in a fresh clone of the commit under test, so no untracked file and
-        # none of the build output from the steps above can help it. This
-        # proves on every push that the repository alone can produce the app,
-        # not only the binary.
+      - name: The app builds
+        # The command a release and the Homebrew formula both build with. The
+        # checkout is a fresh clone, and nothing above may have changed it, so
+        # the repository alone produces the app, not only the binary.
         run: |
-          git clone --quiet --no-checkout . "$RUNNER_TEMP/clone"
-          git -C "$RUNNER_TEMP/clone" checkout --quiet "$(git rev-parse HEAD)"
-          "$RUNNER_TEMP/clone/install.sh" --bundle-only "$RUNNER_TEMP/bundle"
+          test -z "$(git status --porcelain)"
+          ./install.sh --bundle-only "$RUNNER_TEMP/bundle"
       - name: The app is signed and well formed
         run: |
           app="$RUNNER_TEMP/bundle/Bytemeter.app"

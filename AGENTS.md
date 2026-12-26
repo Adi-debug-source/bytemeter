@@ -10,7 +10,7 @@ A macOS menu bar app in Swift that counts the bytes the Mac's network interfaces
 
 ## Commands
 
-- Test: `swift run -c release BytemeterSelfTest` (the gate: a Stop hook runs it at the end of every turn; builds first, then prints how many checks ran and exits non-zero if any failed; needs only the Command Line Tools)
+- Test: `swift run -c release BytemeterSelfTest` (the gate: run it before every commit, nothing runs it for you; builds first, then prints how many checks ran and exits non-zero if any failed; needs only the Command Line Tools)
 - Build: `swift build -c release`
 - Fonts check: `python3 Scripts/make_fonts.py --check` (the embedded fonts must match their files; CI runs it first)
 - Measure: `swift run -c release BytemeterSelfTest --measure` for the engine and `Scripts/measure_idle.sh` for the running app (MAINTENANCE.md, 'Measuring'; a change that claims to be faster shows both, before and after)
@@ -43,6 +43,8 @@ The table in MAINTENANCE.md, 'How it fits together', names every part. In short:
 
 - Test what can break, not what types guarantee, trivial logic or copy. Extend an existing check first, at one layer: the lowest that fails without the fix, usually `BytemeterCore`.
 - No sleep, timeout or retry in a new check; a flaky check is fixed, not retried.
+- After changing the menu or the dashboard, open it and try it with the mouse and the keys: no check does that for you.
+- A check is kept for what a person cannot undo or would be misled by: a byte lost, counted twice or invented; a wrong figure, or unknown shown as 0; the database, its upgrades and its tidying; names, files and anything that would go online; a bug that really happened. Nothing for wording, layout or colours.
 - Proof follows the bug: a logic bug gets a failing check first, then the fix; a purely visual one in the menu or the dashboard gets before and after captures and no check.
 - Builds run from your own shell, so they end with the session. Stop what you started by the process id you kept; never kill by matching a name, which hits the installed app. The release checks' crash step is the one exception.
 - No comment unless it records a constraint, an outside quirk or a fact the code cannot show.

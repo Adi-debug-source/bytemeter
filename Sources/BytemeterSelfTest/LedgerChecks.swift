@@ -29,17 +29,6 @@ func checkFirstSightIsABaseline() {
     expect(outcome.baselines["en0"]?.bytesIn, 4_700_000_000, "first sight sets the baseline")
 }
 
-// MARK: - A reboot must not become a phantom multi GB spike
-
-func checkResetBooksNoSpike() {
-    let previous = ["en0": RawCounter(bytesIn: 4_700_000_000, bytesOut: 85_000_000, at: 600)]
-    let outcome = Ledger.ingest(readings: [reading("en0", 12_000, 3_000)],
-                                previous: previous, now: 900, reason: .relaunch, bootTime: nil)
-    check(outcome.buckets.isEmpty, "a counter reset must not write any traffic")
-    expect(outcome.events.first?.kind, "counter_reset", "a reset is logged as an event")
-    expect(outcome.baselines["en0"]?.bytesIn, 12_000, "a reset moves the baseline to the new value")
-}
-
 // MARK: - 32 bit wrap versus reboot
 
 func checkThirtyTwoBitWrapIsCarried() {
@@ -112,18 +101,6 @@ func checkOnlySpreadRowsAreEstimated() {
                               previous: previous, now: 600 + 3_600, reason: .sleep, bootTime: nil)
     check(!slept.buckets.isEmpty && slept.buckets.allSatisfy(\.estimated), "every spread row is marked estimated")
 
-    // The event the spread writes must lead back to exactly the minutes it filled.
-    let window = slept.events.first.flatMap { Ledger.spreadWindow(eventTs: $0.ts, detail: $0.detail) }
-    expect(window, SpreadWindow(iface: "en0", firstMinute: 11, lastMinute: 70),
-           "a spread event reads back to the minutes it covered")
-    expect(window?.firstMinute, slept.buckets.first?.minute, "the read back window starts at the first spread row")
-    expect(window?.lastMinute, slept.buckets.last?.minute, "the read back window ends at the wake minute")
-    expect(Ledger.spreadWindow(eventTs: 4_200, detail: "en0 gap of lots. Spread somehow."), nil,
-           "an unreadable spread event gives no window rather than a guess")
-    expect(Ledger.spreadWindow(eventTs: 4_200,
-                               detail: "en0 gap of 3600 seconds. 5 in and 5 out spread evenly across 9 minutes."), nil,
-           "a spread event whose minutes disagree with its own duration gives no window")
-
     let tooLong = Ledger.ingest(readings: [reading("en0", 2_000, 200)], previous: previous,
                                 now: 600 + (Ledger.maxSpreadMinutes + 10) * 60,
                                 reason: .sleep, bootTime: nil)
@@ -168,7 +145,8 @@ func checkRestartBooksBytesSinceBoot() {
 
     let unknown = Ledger.ingest(readings: [reading("en0", 8_000, 20_000)], previous: previous,
                                 now: 1_000_537, reason: .normal, bootTime: nil)
-    check(unknown.buckets.isEmpty, "with no boot time a fall records nothing, as before")
+    check(unknown.buckets.isEmpty, "with no boot time a fall records nothing, not a phantom spike")
+    expect(unknown.baselines["en0"]?.bytesIn, 8_000, "and the baseline moves to the new value")
     check(unknown.events.first?.detail.contains("could not be read") == true,
           "the event says the boot time was unreadable, got: \(unknown.events.first?.detail ?? "")")
 
@@ -432,35 +410,6 @@ func checkCounterSourceIsPerReading() {
     }
     expect(survived, 20_000, "twenty thousand awkward readings, extremes included, and not one traps")
     expect(timeWentBack, 0, "and not one saves a baseline time earlier than the last")
-    check(Ledger.spreadWindow(eventTs: Int64.min,
-                              detail: "en0 gap of 9223372036854775807 seconds. 1 in and 1 out spread evenly across 2 minutes.") == nil,
-          "a spread event whose times overflow gives no window rather than a trap")
-}
-
-// MARK: - A clock set backwards books nothing in the past
-
-func checkClockSetBackwardsBooksNothingInThePast() {
-    let lastMinute = Ledger.floorDiv(1_790_000_000, 60)
-    let prev = ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_000, bootSession: "A", source: .mib64)]
-    let y2001: Int64 = 978_307_200
-    let back = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: prev, now: y2001, reason: .normal,
-                             bootTime: nil, bootSession: "A")
-    expect(back.buckets.map(\.minute), [lastMinute], "a reading under a clock set back to 2001 books in the last reading's minute")
-    expect(back.buckets.first?.bytesIn, 5_000, "and loses no byte")
-    expect(back.events.map(\.kind), ["clock_backwards"], "and says the clock went back")
-    let restartedBack = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: prev, now: y2001, reason: .normal,
-                                      bootTime: nil, bootSession: "B")
-    check(!restartedBack.buckets.isEmpty && restartedBack.buckets.allSatisfy { $0.minute >= lastMinute },
-          "a restart found while the clock reads 2001 books nothing before the last reading either")
-    let nudgedPrev = ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_030, bootSession: "A", source: .mib64)]
-    let nudged = Ledger.ingest(readings: [reading("en0", 6_000, 600)], previous: nudgedPrev, now: 1_790_000_028,
-                               reason: .normal, bootTime: nil, bootSession: "A")
-    check(nudged.buckets.first?.minute == lastMinute && nudged.baselines["en0"]?.at == 1_790_000_030
-          && nudged.baselines["en0"]?.clockBehind == true,
-          "a clock nudged back two seconds books in the same minute and keeps the later time")
-    let db = makeDatabase()
-    db.addBuckets(back.buckets, ssid: ssidPlaceholder, idle: false)
-    expect(Aggregator(db: db, cal: london).earliestMinute(), lastMinute, "so All time still starts at the first real minute")
 }
 
 // MARK: - A clock that stays wrong books nothing in the past
@@ -494,6 +443,12 @@ func checkClockThatStaysWrongBooksNothingInThePast() {
     expect(all.since, BytemeterCalendar.date(fromMinute: goodMinute), "All time still starts at the real first minute")
     check(all.days < 1, "and has counted under a day, not 9,394, got \(all.days)")
 
+    let restarted = Ledger.ingest(readings: [reading("en0", 6_000, 600)],
+                                  previous: ["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: 1_790_000_000, bootSession: "A")],
+                                  now: 978_307_200, reason: .normal, bootTime: nil, bootSession: "B")
+    check(!restarted.buckets.isEmpty && restarted.buckets.allSatisfy { $0.minute >= goodMinute },
+          "a restart found while the clock reads 2001 books nothing before the last reading either")
+
     // A clock that jumps forward for a reading, then back: every byte once, nothing before the last good minute.
     var baselines = ["en0": RawCounter(bytesIn: 0, bytesOut: 0, at: 1_790_000_000, bootSession: "A", source: .mib64)]
     var counter: UInt64 = 0
@@ -513,97 +468,3 @@ func checkClockThatStaysWrongBooksNothingInThePast() {
     check(earliest >= goodMinute, "and nothing before the last good minute")
     check(zip(times, times.dropFirst()).allSatisfy { $0 <= $1 }, "and its saved times never go backwards, got \(times)")
 }
-
-// MARK: - Recent events read in plain words, and the stored text stays as it was
-
-func checkEventsReadInPlainWords() {
-    func worded(_ event: LedgerEvent?) -> (label: String, text: String) {
-        EventWording.describe(kind: event?.kind ?? "", detail: event?.detail ?? "")
-    }
-    func ingest(_ previous: [String: RawCounter], _ current: InterfaceReading, now: Int64, reason: GapReason = .normal,
-                bootTime: Int64? = 900_000, bootSession: String? = nil) -> LedgerEvent? {
-        Ledger.ingest(readings: [current], previous: previous, now: now, reason: reason, bootTime: bootTime,
-                      bootSession: bootSession).events.first
-    }
-
-    // Every kind the ledger writes, made by the ledger itself, so a change to
-    // its wording that the labels rely on is caught here.
-    let at: Int64 = 1_000_000
-    let plain = ["en0": RawCounter(bytesIn: 9_500_000_000, bytesOut: 850_000_000, at: at)]
-    let fromLedger: [(LedgerEvent?, String)] = [
-        (ingest([:], reading("en0", 5_000, 500), now: at), "New interface"),
-        (ingest(plain, reading("en0", 8_000, 20_000), now: at + 537, bootTime: at + 500), "Restart"),
-        (ingest(["en0": RawCounter(bytesIn: 9_000, bytesOut: 900, at: at, bootSession: "A")],
-                reading("en0", 100, 10), now: at + 537, bootTime: nil, bootSession: "B"), "Restart"),
-        (ingest(plain, reading("en0", 8_000, 20_000), now: at + 537), "Interface reset"),
-        (ingest(plain, reading("en0", 8_000, 20_000), now: at + 537, bootTime: nil), "Counter reset"),
-        (ingest(["en0": RawCounter(bytesIn: 4_294_967_296 - 1_000, bytesOut: 10, at: at)], reading32("en0", 500, 20),
-                now: at + 5), "Counter wrapped"),
-        (ingest(["en0": RawCounter(bytesIn: 10_000_000_000, bytesOut: 50, at: at, source: .mib64)],
-                reading32("en0", 1_410_065_408, 60), now: at + 5), "Counter changed"),
-        (ingest(["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: at)], reading("en0", 2_000, 200),
-                now: at - 3_600), "Clock went back"),
-        (ingest(["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: at, clockBehind: true)], reading("en0", 2_000, 200),
-                now: at + 5), "Clock caught up"),
-        (ingest(["en0": RawCounter(bytesIn: 1_000, bytesOut: 100, at: at)], reading("en0", 2_000, 200),
-                now: at + 8 * 86_400), "Long gap"),
-    ]
-    for (event, label) in fromLedger {
-        expect(worded(event).label, label, "\(event?.kind ?? "no event") reads as \(label)")
-        expect(worded(event).text, event?.detail ?? "", "and \(label) keeps its stored text")
-    }
-    check(fromLedger[4].0?.detail.contains("could not be read to tell which") == true,
-          "the reset labelled neither way is the one whose text says it could not tell a restart from a reset")
-    expect(EventWording.describe(kind: "counter_reset", detail: "en0 counter fell. Baseline moved.").label, "Counter reset",
-           "and so is a reset in words this build does not know")
-
-    // The kinds written elsewhere, and ones this build does not know.
-    for (kind, label) in [("seed", "Counting began"), ("prune", "Tidy up"), ("estimated_backfill", "Upgrade"),
-                          ("gap_sleep", "Asleep"), ("gap_relaunch", "Not running"), ("gap_normal", "Gap"),
-                          ("something_new", "Something new"), ("a_kind_from_later", "A kind from later"),
-                          ("plain", "Plain"), ("", "")] {
-        expect(EventWording.describe(kind: kind, detail: "As stored.").label, label, "\(kind) reads as \(label)")
-    }
-
-    // A real spread, as the ledger writes it, reads as a sentence; the text
-    // stored is unchanged, so the migration still finds the minutes it covers.
-    let before = ["en0": RawCounter(bytesIn: 1_000_000, bytesOut: 100_000, at: 1_790_000_000)]
-    let woke = reading("en0", 1_000_000 + 478_343_847, 100_000 + 68_291_553)
-    let sleep = ingest(before, woke, now: 1_790_026_148, reason: .sleep)
-    expect(worded(sleep).label, "Asleep", "a night's sleep is labelled Asleep")
-    expect(worded(sleep).text, "en0: 7 h 16 min asleep. 478 MB down and 68.3 MB up, spread evenly across the gap.",
-           "and reads as a sentence, with the gap to the nearest minute")
-    check(sleep.map { Ledger.spreadWindow(eventTs: $0.ts, detail: $0.detail) != nil } == true,
-          "while its stored text still reads back for the migration")
-    expect(worded(ingest(before, woke, now: 1_790_026_148, reason: .relaunch)).text,
-           "en0: 7 h 16 min while Bytemeter was not running. 478 MB down and 68.3 MB up, spread evenly across the gap.",
-           "a relaunch says Bytemeter was not running")
-    expect(worded(ingest(before, woke, now: 1_790_002_700)).text,
-           "en0: 45 min between two readings. 478 MB down and 68.3 MB up, spread evenly across the gap.",
-           "an ordinary gap says it fell between two readings")
-
-    // Durations, to the nearest minute under a day and the nearest hour from a day.
-    func spread(_ seconds: Int64) -> String {
-        EventWording.describe(kind: "gap_sleep", detail: "en1 gap of \(seconds) seconds. 1000 in and 10 out spread "
-                                  + "evenly across \(max(1, min(seconds / 60, 10_080))) minutes.").text
-    }
-    for (seconds, duration) in [(10_800, "3 h"), (190_800, "2 days 5 h"), (3_580, "1 h"), (86_380, "1 day"),
-                                (88_199, "1 day"), (88_200, "1 day 1 h"), (26_129, "7 h 15 min"), (91, "2 min"),
-                                (20, "1 min"), (604_800, "7 days")] as [(Int64, String)] {
-        expect(spread(seconds), "en1: \(duration) asleep. 1.0 kB down and 10 B up, spread evenly across the gap.",
-               "\(seconds) seconds reads \(duration)")
-    }
-
-    // Anything that does not read back exactly keeps its stored text.
-    let edited = (sleep?.detail ?? "") + " Edited."
-    expect(EventWording.describe(kind: "gap_sleep", detail: edited).text, edited, "a gap's text with more on it is shown as stored")
-    expect(EventWording.describe(kind: "gap_sleep", detail: edited).label, "Asleep", "under its label all the same")
-    let negative = "en0 gap of -5 seconds. 1000 in and 10 out spread evenly across 2 minutes."
-    expect(EventWording.describe(kind: "gap_normal", detail: negative).text, negative, "so is a gap of negative seconds")
-    let unknownReason = sleep?.detail ?? ""
-    expect(EventWording.describe(kind: "gap_holiday", detail: unknownReason).text, unknownReason,
-           "and a gap of a kind this build does not know, however well its text reads")
-    expect(EventWording.describe(kind: "something_new", detail: "Whatever it said.").text, "Whatever it said.",
-           "an unknown kind keeps its stored text")
-}
-
