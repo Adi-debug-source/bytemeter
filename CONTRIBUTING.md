@@ -21,6 +21,9 @@ It needs only the Command Line Tools. Run it before and after your change; it mu
 - **A fix for a counting bug comes with a check that fails without it.**
 - **The engine stays free of AppKit,** so the self-test can check it and another platform could use it untouched.
 - **The dashboard stays free of scripts and web addresses.** CI fails the build if either appears.
+- **The least code that does the job.** No option, layer or helper the change does not need, and no tidying of code it does not touch. A pull request that works but is bloated will be sent back or declined.
+- **You can explain every line,** whether you or a tool wrote it.
+- **A test is never removed or loosened to get a pass.** If one has to change, say which and why.
 - **One change per pull request,** titled in the conventional form with plain words: `fix(menu): the counter no longer resets after sleep`.
 
 [AGENTS.md](AGENTS.md) holds the working rules for coding agents on this repository; they are a fair summary of the standards for people too.
